@@ -3,6 +3,7 @@ const { pool } = require('../config/db');
 const { requireAuth, requireSuperadmin } = require('../middleware/auth');
 const { requireModulePermission } = require('../services/permissionService');
 const { withAuditTransaction } = require('../services/auditTransaction');
+const { getJobHistory } = require('../services/jobHistoryService');
 
 const router = express.Router({ mergeParams: true });
 const requireView = requireModulePermission('Human Resources', 'can_view');
@@ -62,16 +63,9 @@ router.get('/', requireView, async (req, res, next) => {
       `SELECT empno FROM employee WHERE empno = $1 AND is_deleted = FALSE`, [req.params.empno]
     );
     if (!employee.rows.length) return res.status(404).json({ error: 'Employee not found.' });
-    const result = await pool.query(
-      `SELECT h.empno, h.jobcode, j.jobdesc, h.deptcode, d.deptname,
-              to_char(h.effdate, 'YYYY-MM-DD') AS effdate, h.salary::text AS salary
-       FROM jobhistory h
-       JOIN job j ON j.jobcode = h.jobcode
-       LEFT JOIN department d ON d.deptcode = h.deptcode
-       WHERE h.empno = $1
-       ORDER BY h.effdate DESC, h.jobcode DESC`, [req.params.empno]
-    );
-    res.json({ history: result.rows });
+    const history = await getJobHistory(pool, req.params.empno);
+    res.set('Cache-Control', 'no-store');
+    res.json({ history });
   } catch (error) { next(error); }
 });
 
