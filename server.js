@@ -151,6 +151,10 @@ const paymentsRoutes = require('./routes/payments');
 app.use('/api/sales/:transno/payments', paymentsRoutes);
 app.use('/api/sales', salesRoutes);
 
+// REPORTS
+const reportsRoutes = require('./routes/reports');
+app.use('/api/reports', reportsRoutes);
+
 // GLOBAL ERROR HANDLER
 app.use((err, _req, res, _next) => {
   console.error(err);
