@@ -36,7 +36,7 @@
       <button type="button" class="btn btn-outline" id="sale-cancel">Cancel</button></div>
     </form>
     <div class="table-wrapper">
-      <table><thead><tr><th>Transaction No.</th><th>Sale Date</th><th>Customer</th><th>Payment Terms</th><th>Employee</th></tr></thead>
+      <table><thead><tr><th>Transaction No.</th><th>Sale Date</th><th>Customer</th><th>Payment Terms</th><th>Employee</th><th>Actions</th></tr></thead>
       <tbody id="sale-rows"></tbody></table>
     </div>
     <p id="sale-count" class="muted" aria-live="polite"></p>`;
@@ -55,7 +55,7 @@
   function rowMessage(value) {
     $('sale-rows').replaceChildren();
     const cell = $('sale-rows').insertRow().insertCell();
-    cell.colSpan = 5;
+    cell.colSpan = 6;
     cell.textContent = value;
   }
 
@@ -123,6 +123,14 @@
           sale.payterm,
           [sale.empno, sale.employee_name].filter(Boolean).join(' — ')
         ]) row.insertCell().textContent = value || '—';
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'btn btn-outline';
+        action.textContent = 'Sale Details';
+        action.addEventListener('click', () => {
+          document.dispatchEvent(new CustomEvent('cyberhub:sale-details-open', { detail: sale }));
+        });
+        row.insertCell().append(action);
       }
       $('sale-count').textContent = data.sales.length + ' transaction(s)';
       return true;
@@ -160,7 +168,10 @@
       if (!active() || request !== editorRequest) return;
       closeEditor();
       $('sale-search-form').reset();
-      if (await load()) message('Sale ' + data.sale.transno + ' created.', 'success');
+      if (await load()) {
+        message('Sale ' + data.sale.transno + ' created.', 'success');
+        document.dispatchEvent(new CustomEvent('cyberhub:sale-details-open', { detail: data.sale }));
+      }
     } catch (error) {
       if (!active() || request !== editorRequest) return;
       message(error.message, 'error');
