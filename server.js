@@ -139,6 +139,10 @@ app.use('/api/jobs', jobsRoutes);
 const employeesRoutes = require('./routes/employees');
 app.use('/api/employees', employeesRoutes);
 
+// HUMAN RESOURCES: JOB HISTORY
+const jobHistoryRoutes = require('./routes/jobHistory');
+app.use('/api/employees/:empno/job-history', jobHistoryRoutes);
+
 // GLOBAL ERROR HANDLER
 app.use((err, _req, res, _next) => {
   console.error(err);
