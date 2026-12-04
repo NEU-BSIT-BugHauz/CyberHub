@@ -139,6 +139,7 @@
     if (!canView) {
       $('employee-profile-timeline-note').textContent = 'Job history and salary information are restricted.';
       timeline.classList.add('hidden');
+      document.dispatchEvent(new CustomEvent('cyberhub:job-history-restricted'));
     } else if (!Array.isArray(data.job_history) || !data.job_history.length) {
       $('employee-profile-timeline-note').textContent = 'No job history has been recorded.';
       timeline.classList.add('hidden');
@@ -147,7 +148,11 @@
       data.job_history.forEach(appendTimeline);
       timeline.classList.remove('hidden');
     }
-    $('employee-profile-manage').classList.toggle('hidden', !canView);
+    const rights = getModulePermission('Human Resources');
+    const hasLocalRight = rights.can_view_job_history === true;
+    $('employee-profile-manage').textContent = rights.can_create || rights.can_edit || rights.can_delete
+      ? 'Manage Job History' : 'View Job History';
+    $('employee-profile-manage').classList.toggle('hidden', !canView || !hasLocalRight);
     $('employee-profile-content').classList.remove('hidden');
   }
   async function load() {
@@ -179,6 +184,8 @@
     document.dispatchEvent(new CustomEvent('cyberhub:job-history-open', { detail: profile }));
   });
   document.addEventListener('cyberhub:employee-profile-open', event => open(event.detail));
+  // A denied history request invalidates any salary-bearing profile already on screen.
+  document.addEventListener('cyberhub:job-history-access-denied', () => { if (selected && inHr()) load(); });
   document.addEventListener('cyberhub:job-history-changed', () => { if (selected && inHr()) load(); });
   document.addEventListener('cyberhub:employee-profile-changed', event => {
     if (selected === event.detail?.empno && inHr()) load();

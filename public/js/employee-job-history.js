@@ -48,7 +48,7 @@
   view.append(panel);
   const $ = id => document.getElementById(id);
   const rights = () => getModulePermission('Human Resources');
-  const allowed = () => isSuperadmin() && rights().can_view;
+  const allowed = () => rights().can_view && rights().can_view_job_history === true;
   const inHr = () => !dashboard.classList.contains('hidden') && !view.classList.contains('hidden') &&
     title.textContent.trim() === 'Human Resources' && allowed();
   const message = (value, type = '') => showMessage($('job-history-message'), value, type);
@@ -96,6 +96,14 @@
     $('job-history-employee').textContent = '';
     message('');
     panel.classList.add('hidden');
+  }
+  function handleAccessDenied(error) {
+    if (error.status !== 401 && error.status !== 403) return false;
+    close();
+    panel.classList.remove('hidden');
+    message('Job history access was denied. Refresh your permissions or sign in again.', 'error');
+    document.dispatchEvent(new CustomEvent('cyberhub:job-history-access-denied'));
+    return true;
   }
   function openEditor(record = null) {
     if (!selected || !inHr() || busy || !ready || !(record ? rights().can_edit : rights().can_create)) return;
@@ -162,6 +170,7 @@
       return true;
     } catch (error) {
       if (!selected || current !== generation || request !== requestSequence || !inHr()) return false;
+      if (handleAccessDenied(error)) return false;
       rowMessage('Unable to load job history.');
       message(error.message, 'error');
       return false;
@@ -205,7 +214,7 @@
       }
       document.dispatchEvent(new CustomEvent('cyberhub:job-history-changed'));
     } catch (error) {
-      if (current === generation && selected && inHr()) message(error.message, 'error');
+      if (current === generation && selected && inHr() && !handleAccessDenied(error)) message(error.message, 'error');
     } finally {
       busy = false;
       $('job-history-save').disabled = false;
@@ -226,7 +235,7 @@
       }
       document.dispatchEvent(new CustomEvent('cyberhub:job-history-changed'));
     } catch (error) {
-      if (current === generation && selected && inHr()) message(error.message, 'error');
+      if (current === generation && selected && inHr() && !handleAccessDenied(error)) message(error.message, 'error');
     } finally { busy = false; }
   }
   $('job-history-add').addEventListener('click', () => openEditor());
@@ -243,7 +252,8 @@
   document.addEventListener('cyberhub:employee-status-changed', event => {
     if (selected?.empno === event.detail?.empno) close();
   });
-  const observer = new MutationObserver(() => { if (selected && !inHr()) close(); });
+  document.addEventListener('cyberhub:job-history-restricted', () => { if (selected) close(); });
+  const observer = new MutationObserver(() => { if (!panel.classList.contains('hidden') && !inHr()) close(); });
   observer.observe(view, { attributes: true, attributeFilter: ['class'] });
   observer.observe(dashboard, { attributes: true, attributeFilter: ['class'] });
   observer.observe(title, { childList: true, characterData: true, subtree: true });

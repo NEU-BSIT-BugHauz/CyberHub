@@ -1,15 +1,15 @@
 const express = require('express');
 const { pool } = require('../config/db');
-const { requireAuth, requireSuperadmin } = require('../middleware/auth');
-const { requireModulePermission } = require('../services/permissionService');
+const { requireAuth } = require('../middleware/auth');
+const { requireModulePermission, JOB_HISTORY_RIGHT } = require('../services/permissionService');
 const { withAuditTransaction } = require('../services/auditTransaction');
 const { getJobHistory } = require('../services/jobHistoryService');
 
 const router = express.Router({ mergeParams: true });
-const requireView = requireModulePermission('Human Resources', 'can_view');
-const requireCreate = requireModulePermission('Human Resources', 'can_create');
-const requireEdit = requireModulePermission('Human Resources', 'can_edit');
-const requireDelete = requireModulePermission('Human Resources', 'can_delete');
+const requireView = requireModulePermission('Human Resources', JOB_HISTORY_RIGHT);
+const requireCreate = requireModulePermission('Human Resources', JOB_HISTORY_RIGHT, 'can_create');
+const requireEdit = requireModulePermission('Human Resources', JOB_HISTORY_RIGHT, 'can_edit');
+const requireDelete = requireModulePermission('Human Resources', JOB_HISTORY_RIGHT, 'can_delete');
 const EMPNO_PATTERN = /^[A-Za-z0-9]{5}$/;
 const JOB_PATTERN = /^[A-Za-z0-9]{1,4}$/;
 const DEPT_PATTERN = /^[A-Za-z0-9]{1,3}$/;
@@ -53,18 +53,20 @@ function validateHistory(body) {
   return { history: { jobcode: body.jobcode.trim(), deptcode: body.deptcode.trim(), effdate: body.effdate, salary } };
 }
 
-// Until S3-DEV-08 adds the dedicated View Job History right, fail closed:
-// salary-bearing records are available only to superadmins.
-router.use(requireAuth, requireSuperadmin, validateEmployee);
+// Every history endpoint requires HR view access and View Job History.
+// Mutations also require the corresponding CRUD permission.
+router.use(requireAuth, (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
-router.get('/', requireView, async (req, res, next) => {
+router.get('/', requireView, validateEmployee, async (req, res, next) => {
   try {
     const employee = await pool.query(
       `SELECT empno FROM employee WHERE empno = $1 AND is_deleted = FALSE`, [req.params.empno]
     );
     if (!employee.rows.length) return res.status(404).json({ error: 'Employee not found.' });
     const history = await getJobHistory(pool, req.params.empno);
-    res.set('Cache-Control', 'no-store');
     res.json({ history });
   } catch (error) { next(error); }
 });
@@ -104,7 +106,7 @@ function sendOutcome(outcome, res, successStatus = 200) {
 
 // Serialize edits for each employee, including against employee lifecycle changes.
 // One new assignment per effective date avoids ambiguous promotions or transfers.
-router.post('/', requireCreate, async (req, res, next) => {
+router.post('/', requireCreate, validateEmployee, async (req, res, next) => {
   const input = validateHistory(req.body);
   if (input.error) return res.status(400).json({ error: input.error });
   const data = input.history;
@@ -131,7 +133,7 @@ router.post('/', requireCreate, async (req, res, next) => {
   } catch (error) { return handleError(error, res, next); }
 });
 
-router.put('/:jobcode/:effdate', requireEdit, validateHistoryKey, async (req, res, next) => {
+router.put('/:jobcode/:effdate', requireEdit, validateEmployee, validateHistoryKey, async (req, res, next) => {
   const input = validateHistory(req.body);
   if (input.error) return res.status(400).json({ error: input.error });
   const data = input.history;
@@ -167,7 +169,7 @@ router.put('/:jobcode/:effdate', requireEdit, validateHistoryKey, async (req, re
   } catch (error) { return handleError(error, res, next); }
 });
 
-router.delete('/:jobcode/:effdate', requireDelete, validateHistoryKey, async (req, res, next) => {
+router.delete('/:jobcode/:effdate', requireDelete, validateEmployee, validateHistoryKey, async (req, res, next) => {
   const { empno, jobcode, effdate } = req.params;
   try {
     const outcome = await withAuditTransaction(req.currentUser.user_id, async client => {

@@ -409,3 +409,73 @@ describe('CyberHub Permission Management API', () => {
     });
   });
 });
+
+describe('View Job History management', () => {
+  const { getSuperadminPermissions, getUserPermissions, hasPermission, requireModulePermission } = require('../services/permissionService');
+  const hr = permissions => permissions.find(p => p.module_name === 'Human Resources');
+  beforeEach(() => jest.resetAllMocks());
+
+  test('defaults to false for users without an explicit HR assignment', async () => {
+    pool.query.mockResolvedValueOnce({ rows: createPermissions() });
+    const data = await getUserPermissions(20, 'admin');
+    expect(hr(data).can_view_job_history).toBe(false);
+    expect(data.filter(p => Object.hasOwn(p, 'can_view_job_history'))).toHaveLength(1);
+  });
+
+  test('superadmins always have the dedicated right without querying user_rights', async () => {
+    const data = await getUserPermissions(99, 'superadmin');
+    expect(data).toEqual(getSuperadminPermissions());
+    expect(hasPermission(data, 'Human Resources', 'can_view_job_history')).toBe(true);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  test('the dedicated right requires the HR module view and is not available on other modules', () => {
+    expect(hasPermission([{ module_name: 'Human Resources', can_view_job_history: true }], 'Human Resources', 'can_view_job_history')).toBe(false);
+    expect(hasPermission([{ module_name: 'Sales', can_view: true, can_view_job_history: true }], 'Sales', 'can_view_job_history')).toBe(false);
+    expect(() => requireModulePermission('Sales', 'can_view_job_history')).toThrow('Unknown permission action');
+  });
+
+  test.each([true, false, undefined])('saves the HR right %s and never grants it on another module', async value => {
+    const permissions = createPermissions();
+    if (value !== undefined) hr(permissions).can_view_job_history = value;
+    const persisted = permissions.map(p => ({ ...p, can_view_job_history: p.module_name === 'Human Resources' && value === true }));
+    const client = createTransactionClient();
+    client.query.mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [createSuperadmin()] })
+      .mockResolvedValueOnce({ rows: [createTarget()] })
+      .mockResolvedValue({ rows: [] });
+    pool.connect.mockResolvedValueOnce(client);
+    pool.query.mockResolvedValueOnce({ rows: [createSuperadmin()] }).mockResolvedValueOnce({ rows: persisted });
+    const response = await request(app).put('/api/permissions/20').set('x-user-id', '99').send({ permissions });
+    expect(response.status).toBe(200);
+    expect(hr(response.body.permissions).can_view_job_history).toBe(value === true);
+    const inserts = client.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO user_rights'));
+    expect(inserts).toHaveLength(5);
+    for (const [sql, params] of inserts) {
+      expect(sql).toContain('can_view_job_history');
+      expect(params[6]).toBe(params[1] === 'Human Resources' && value === true);
+    }
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  test.each([
+    ['Human Resources', 'true'], ['Human Resources', null],
+    ['Human Resources', 1], ['Sales', true], ['Reports', true]
+  ])('rejects invalid assignment on %s with value %j', async (module, value) => {
+    const permissions = createPermissions();
+    permissions.find(p => p.module_name === module).can_view_job_history = value;
+    pool.query.mockResolvedValueOnce({ rows: [createSuperadmin()] });
+    const response = await request(app).put('/api/permissions/20').set('x-user-id', '99').send({ permissions });
+    expect(response.status).toBe(400);
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+
+  test.each(['admin', 'user'])('prevents a %s from granting their own history right', async role => {
+    const permissions = createPermissions();
+    hr(permissions).can_view_job_history = true;
+    pool.query.mockResolvedValueOnce({ rows: [{ user_id: 20, role, status: 'active' }] });
+    const response = await request(app).put('/api/permissions/20').set('x-user-id', '20').send({ permissions });
+    expect(response.status).toBe(403);
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+});

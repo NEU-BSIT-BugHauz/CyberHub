@@ -64,7 +64,7 @@ test('returns a basic employee profile to authorized HR viewers without any job 
   expect(JSON.stringify(response.body)).not.toMatch(/salary|current_effdate|as_of/);
 });
 
-test('does not grant temporary timeline access merely because the viewer is an admin', async () => {
+test('does not grant timeline access merely because the viewer is an admin', async () => {
   authenticate('admin', { can_view: true });
   pool.query.mockResolvedValueOnce({ rows: [profile] });
   expect((await signed()).body.can_view_job_history).toBe(false);
@@ -157,4 +157,29 @@ test('handles a database failure via the error handler', async () => {
   authenticate();
   pool.query.mockRejectedValueOnce(new Error('Database unavailable'));
   expect((await signed()).status).toBe(500);
+});
+
+test.each(['user', 'admin'])('returns full timeline to %s given the dedicated HR view right', async role => {
+  authenticate(role, { can_view: true, can_view_job_history: true });
+  pool.query.mockResolvedValueOnce({ rows: [profile] }).mockResolvedValueOnce({ rows: history });
+  const response = await signed();
+  expect(response.status).toBe(200);
+  expect(response.body.can_view_job_history).toBe(true);
+  expect(response.body.job_history[1].salary).toBe('32000.00');
+});
+
+test('revoked View Job History removes all salary and history on the next profile request', async () => {
+  authenticate('admin', { can_view: true, can_view_job_history: true });
+  pool.query.mockResolvedValueOnce({ rows: [profile] }).mockResolvedValueOnce({ rows: history });
+  expect((await signed()).body.job_history).toHaveLength(4);
+  authenticate('admin', { can_view: true, can_view_job_history: false });
+  pool.query.mockResolvedValueOnce({ rows: [profile] });
+  expect((await signed()).body).toEqual({ employee, can_view_job_history: false, job_history: null });
+  expect(pool.query).toHaveBeenCalledTimes(7);
+});
+
+test('cannot get profile when only View Job History is granted without HR view', async () => {
+  authenticate('user', { can_view_job_history: true });
+  expect((await signed()).status).toBe(403);
+  expect(pool.query).toHaveBeenCalledTimes(2);
 });
