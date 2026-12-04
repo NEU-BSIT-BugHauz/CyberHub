@@ -131,6 +131,10 @@ app.use('/api/products', productsRoutes);
 const departmentsRoutes = require('./routes/departments');
 app.use('/api/departments', departmentsRoutes);
 
+// HUMAN RESOURCES: JOBS
+const jobsRoutes = require('./routes/jobs');
+app.use('/api/jobs', jobsRoutes);
+
 // GLOBAL ERROR HANDLER
 app.use((err, _req, res, _next) => {
   console.error(err);
