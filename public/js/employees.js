@@ -302,7 +302,7 @@
           if (!self) addAction(actions, 'Separation Date', () => openSeparationEditor(employee));
         }
         if (rights().can_delete && !self) addAction(actions, 'Delete', () => changeStatus(employee, 'delete'));
-        if (isSuperadmin()) addAction(actions, 'Job History', () => {
+        if (rights().can_view && rights().can_view_job_history) addAction(actions, 'Job History', () => {
           document.dispatchEvent(new CustomEvent('cyberhub:job-history-open', { detail: employee }));
         });
       }

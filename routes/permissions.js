@@ -4,6 +4,7 @@ const { pool } = require('../config/db');
 const {
   MODULES,
   ACTIONS,
+  JOB_HISTORY_RIGHT,
   getUserPermissions,
 } = require('../services/permissionService');
 const {
@@ -33,6 +34,14 @@ function validatePermissions(permissions) {
       receivedModules.has(permission.module_name)
     ) {
       return false;
+    }
+
+    // Older clients may omit the new right (it then defaults to false).
+    if (Object.prototype.hasOwnProperty.call(permission, JOB_HISTORY_RIGHT)) {
+      if (typeof permission[JOB_HISTORY_RIGHT] !== 'boolean' ||
+          (permission.module_name !== 'Human Resources' && permission[JOB_HISTORY_RIGHT])) {
+        return false;
+      }
     }
 
     receivedModules.add(permission.module_name);
@@ -116,7 +125,7 @@ router.put(
     if (!validatePermissions(permissions)) {
       return res.status(400).json({
         error:
-          'Provide exactly one permission record for each module, with Boolean values for all four actions.',
+          'Provide exactly one permission record for each module, with Boolean values for all four actions and an optional View Job History right for Human Resources only.',
       });
     }
 
@@ -185,9 +194,10 @@ router.put(
               can_create,
               can_edit,
               can_delete,
+              can_view_job_history,
               updated_at
            )
-           VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
           [
             target.user_id,
             permission.module_name,
@@ -195,6 +205,7 @@ router.put(
             permission.can_create,
             permission.can_edit,
             permission.can_delete,
+            permission.module_name === 'Human Resources' && permission[JOB_HISTORY_RIGHT] === true,
           ]
         );
       }

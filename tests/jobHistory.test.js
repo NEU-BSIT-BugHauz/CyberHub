@@ -19,8 +19,9 @@ const record = { jobcode: 'DEV1', deptcode: 'IT', effdate: '2024-01-01', salary:
 const signed = (method, suffix = '', empno = 'EMP11') =>
   request(app)[method]('/api/employees/' + empno + '/job-history' + suffix).set('x-user-id', '1');
 let client;
-function auth(role = 'superadmin') {
+function auth(role = 'superadmin', rights = {}) {
   pool.query.mockResolvedValueOnce({ rows: [{ user_id: 1, role }] });
+  if (role !== 'superadmin') pool.query.mockResolvedValueOnce({ rows: [{ module_name: 'Human Resources', ...rights }] });
 }
 function transaction({ target = employee, existing = true, duplicate = false, result = { empno: employee.empno, ...record }, error = null } = {}) {
   client.query.mockImplementation(async sql => {
@@ -53,10 +54,10 @@ test.each([
 test.each([
   ['user', 'get', ''], ['admin', 'get', ''], ['admin', 'post', ''],
   ['admin', 'put', '/DEV1/2024-01-01'], ['admin', 'delete', '/DEV1/2024-01-01']
-])('fails closed for %s during job history %s until dedicated right exists', async (role, method, url) => {
-  auth(role);
+])('denies %s job history %s without dedicated right', async (role, method, url) => {
+  auth(role, { can_view: true, can_create: true, can_edit: true, can_delete: true });
   expect((await signed(method, url).send(record)).status).toBe(403);
-  expect(pool.query).toHaveBeenCalledTimes(1);
+  expect(pool.query).toHaveBeenCalledTimes(2);
   expect(pool.connect).not.toHaveBeenCalled();
 });
 
@@ -207,4 +208,63 @@ test('does not delete history belonging to a deleted employee', async () => {
   transaction({ target: null });
   expect((await signed('delete', '/DEV1/2024-01-01')).status).toBe(404);
   expect(writes()).toHaveLength(0);
+});
+
+const fullHistoryRights = { can_view: true, can_view_job_history: true, can_create: true, can_edit: true, can_delete: true };
+test.each(['user', 'admin'])('allows %s to view history only with the explicit right', async role => {
+  auth(role, { can_view: true, can_view_job_history: true });
+  pool.query.mockResolvedValueOnce({ rows: [employee] }).mockResolvedValueOnce({ rows: [record] });
+  const response = await signed('get');
+  expect(response.status).toBe(200);
+  expect(response.body.history[0].salary).toBe('25000.00');
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(pool.query).toHaveBeenCalledTimes(4);
+});
+
+test.each([
+  ['get', ''], ['post', ''], ['put', '/DEV1/2024-01-01'], ['delete', '/DEV1/2024-01-01']
+])('denies %s when HR view is revoked despite other rights', async (method, suffix) => {
+  auth('admin', { ...fullHistoryRights, can_view: false });
+  const response = await signed(method, suffix).send(record);
+  expect(response.status).toBe(403);
+  expect(pool.query).toHaveBeenCalledTimes(2);
+  expect(pool.connect).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['post', '', 'can_create', 201],
+  ['put', '/DEV1/2024-01-01', 'can_edit', 200],
+  ['delete', '/DEV1/2024-01-01', 'can_delete', 200],
+])('checks the independent %s permission before returning salary-bearing writes', async (method, suffix, action, status) => {
+  auth('user', { ...fullHistoryRights, [action]: false });
+  expect((await signed(method, suffix).send(record)).status).toBe(403);
+  expect(pool.connect).not.toHaveBeenCalled();
+  auth('user', { can_view: true, can_view_job_history: true, [action]: true });
+  transaction();
+  const response = await signed(method, suffix).send(record);
+  expect(response.status).toBe(status);
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.body.history.salary).toBe(record.salary);
+  expect(writes()).toHaveLength(1);
+});
+
+test('revocation is enforced on the next request even in the same session', async () => {
+  auth('admin', fullHistoryRights);
+  pool.query.mockResolvedValueOnce({ rows: [employee] }).mockResolvedValueOnce({ rows: [record] });
+  expect((await signed('get')).status).toBe(200);
+  auth('admin', { ...fullHistoryRights, can_view_job_history: false });
+  const response = await signed('get');
+  expect(response.status).toBe(403);
+  expect(response.body.history).toBeUndefined();
+  expect(pool.query).toHaveBeenCalledTimes(6);
+});
+
+test('a history right on any non-HR module cannot authorize salary access', async () => {
+  pool.query.mockResolvedValueOnce({ rows: [{ user_id: 1, role: 'admin' }] })
+    .mockResolvedValueOnce({ rows: [
+      { module_name: 'Sales', ...fullHistoryRights },
+      { module_name: 'Human Resources', can_view: true }
+    ] });
+  expect((await signed('get')).status).toBe(403);
+  expect(pool.query).toHaveBeenCalledTimes(2);
 });

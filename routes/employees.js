@@ -1,7 +1,7 @@
 const express = require('express');
 const { pool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
-const { requireModulePermission } = require('../services/permissionService');
+const { requireModulePermission, hasPermission, JOB_HISTORY_RIGHT } = require('../services/permissionService');
 const { withAuditTransaction } = require('../services/auditTransaction');
 const { getJobHistory, buildTimeline } = require('../services/jobHistoryService');
 
@@ -149,7 +149,7 @@ router.get('/', requireAuth, requireView, requireDeletedListPermission, async (r
 });
 
 // Basic employee details are visible to HR viewers. The timeline and salary
-// stay superadmin-only until S3-DEV-08 adds the dedicated View Job History right.
+// require the dedicated View Job History right.
 router.get('/:empno/profile', requireAuth, requireView, validateEmployeeNumber, async (req, res, next) => {
   try {
     const result = await pool.query(
@@ -176,7 +176,8 @@ router.get('/:empno/profile', requireAuth, requireView, validateEmployeeNumber, 
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Employee not found.' });
     const { current_effdate, as_of, ...employee } = result.rows[0];
-    const canViewJobHistory = req.currentUser.role === 'superadmin';
+    const canViewJobHistory = req.currentUser.role === 'superadmin' ||
+      hasPermission(req.modulePermissions, 'Human Resources', JOB_HISTORY_RIGHT);
     let jobHistory = null;
     if (canViewJobHistory) {
       const records = await getJobHistory(pool, employee.empno);
