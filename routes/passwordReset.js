@@ -178,10 +178,13 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res, next) => {
          pr.user_id
        FROM password_resets pr
        JOIN users u ON u.id = pr.user_id
+       JOIN employee e ON e.empno = u.empno
        WHERE pr.token_hash = $1
          AND pr.used_at IS NULL
          AND pr.expires_at > NOW()
          AND u.status = 'active'
+         AND e.is_deleted = FALSE
+         AND e.sepdate IS NULL
        FOR UPDATE OF pr`,
       [tokenHash]
     );
@@ -198,13 +201,17 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res, next) => {
     const passwordHash = await hashPassword(password);
 
     const updateResult = await client.query(
-      `UPDATE users
+      `UPDATE users AS u
        SET password_hash = $1,
            must_set_password = FALSE,
            updated_at = NOW()
-       WHERE id = $2
-         AND status = 'active'
-       RETURNING id`,
+       FROM employee e
+       WHERE u.id = $2
+         AND u.status = 'active'
+         AND u.empno = e.empno
+         AND e.is_deleted = FALSE
+         AND e.sepdate IS NULL
+       RETURNING u.id`,
       [passwordHash, reset.user_id]
     );
 

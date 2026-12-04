@@ -226,6 +226,11 @@ describe('CyberHub password reset API', () => {
       expect(client.query).toHaveBeenCalledWith(
         'COMMIT'
       );
+      // A token and the password write both require an eligible employee.
+      expect(client.query.mock.calls[1][0]).toContain('e.is_deleted = FALSE');
+      expect(client.query.mock.calls[1][0]).toContain('e.sepdate IS NULL');
+      expect(client.query.mock.calls[2][0]).toContain('e.is_deleted = FALSE');
+      expect(client.query.mock.calls[2][0]).toContain('e.sepdate IS NULL');
 
       expect(client.query).toHaveBeenCalledWith(
         expect.stringContaining('DELETE FROM user_sessions'),

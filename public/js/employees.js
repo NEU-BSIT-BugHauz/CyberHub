@@ -37,6 +37,7 @@
           <option value="">All employment statuses</option>
           <option value="active">Active</option>
           <option value="separated">Separated</option>
+          <option value="deleted" id="employee-deleted-option" hidden disabled>Deleted</option>
         </select>
       </div>
       <div class="form-field">
@@ -82,6 +83,18 @@
         <button class="btn btn-outline" id="employee-cancel" type="button">Cancel</button>
       </div>
     </form>
+    <form id="employee-separation-editor" class="form-grid hidden">
+      <div class="form-field">
+        <label for="employee-separation-date">Separation date</label>
+        <input id="employee-separation-date" type="date" required>
+        <p class="muted" id="employee-separation-label"></p>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit" id="employee-separation-save">Save Separation Date</button>
+        <button class="btn btn-outline hidden" type="button" id="employee-separation-clear">Clear Separation Date</button>
+        <button class="btn btn-outline" type="button" id="employee-separation-cancel">Cancel</button>
+      </div>
+    </form>
     <div class="table-wrapper">
       <table>
         <thead>
@@ -98,6 +111,9 @@
   let editorSequence = 0;
   let editingNumber = null;
   let saving = false;
+  let statusSaving = false;
+  let lifecycleSequence = 0;
+  let separationRecord = null;
 
   const rights = () => getModulePermission('Human Resources');
 
@@ -125,7 +141,8 @@
   }
 
   async function openEditor(empno = null) {
-    if (!visible || saving || !(empno ? rights().can_edit : rights().can_create)) return;
+    if (!visible || saving || statusSaving || !(empno ? rights().can_edit : rights().can_create)) return;
+    closeSeparationEditor();
     closeEditor();
     showMessage($('employee-message'), '');
     const request = editorSequence;
@@ -138,6 +155,80 @@
     }
   }
 
+
+  function closeSeparationEditor() {
+    separationRecord = null;
+    $('employee-separation-editor').reset();
+    $('employee-separation-editor').classList.add('hidden');
+    $('employee-separation-clear').classList.add('hidden');
+  }
+
+  function openSeparationEditor(employee) {
+    if (!visible || saving || statusSaving || !rights().can_edit || employee.empno === currentUser?.empno) return;
+    closeEditor();
+    closeSeparationEditor();
+    separationRecord = employee;
+    const date = $('employee-separation-date');
+    date.min = employee.hiredate || '';
+    date.max = new Date().toISOString().slice(0, 10);
+    date.value = employee.sepdate || '';
+    $('employee-separation-label').textContent =
+      'Employee ' + employee.empno + ' — setting this date ends employee login access immediately.';
+    $('employee-separation-clear').classList.toggle('hidden', !employee.sepdate);
+    $('employee-separation-editor').classList.remove('hidden');
+    date.focus();
+  }
+
+  async function changeStatus(employee, action, sepdate = null) {
+    if (!visible || saving || statusSaving ||
+        !(action === 'separation' ? rights().can_edit : rights().can_delete)) return;
+    if (action !== 'restore' && employee.empno === currentUser?.empno) return;
+    const prompt = action === 'delete'
+      ? 'Soft-delete employee ' + employee.empno + '? Their login access will end, but their records will be preserved.'
+      : action === 'restore'
+        ? 'Restore employee ' + employee.empno + '? Their existing separation date and account status will be preserved.'
+        : sepdate === null
+          ? 'Clear separation date for ' + employee.empno + '? An otherwise active user account may regain login access.'
+          : 'Set separation date for ' + employee.empno + ' and end their login access?';
+    if (!window.confirm(prompt)) return;
+    statusSaving = true;
+    const buttons = Array.from($('employee-separation-editor').querySelectorAll('button'));
+    buttons.forEach(button => { button.disabled = true; });
+    showMessage($('employee-message'), '');
+    const request = ++lifecycleSequence;
+    const endpoint = '/api/employees/' + encodeURIComponent(employee.empno);
+    try {
+      await apiRequest(action === 'delete' ? endpoint : endpoint + '/' + action, {
+        method: action === 'delete' ? 'DELETE' : 'PATCH',
+        ...(action === 'separation' ? { body: JSON.stringify({ sepdate }) } : {})
+      });
+      if (visible && request === lifecycleSequence) {
+        closeEditor();
+        closeSeparationEditor();
+        if (await loadEmployees()) {
+          showMessage($('employee-message'),
+            action === 'delete' ? 'Employee soft-deleted.' :
+              action === 'restore' ? 'Employee restored.' :
+                sepdate === null ? 'Separation date cleared.' : 'Separation date saved.',
+            'success');
+        }
+      }
+    } catch (error) {
+      if (visible && request === lifecycleSequence) showMessage($('employee-message'), error.message, 'error');
+    } finally {
+      statusSaving = false;
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+
+  function addAction(cell, label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline';
+    button.textContent = label;
+    button.addEventListener('click', action);
+    cell.append(button, ' ');
+  }
 
   function rowMessage(text) {
     const row = $('employee-rows').insertRow();
@@ -193,19 +284,20 @@
       for (const value of values) row.insertCell().textContent = value;
       const status = document.createElement('span');
       status.className = 'status ' + (employee.status === 'active' ? 'active' : 'blocked');
-      status.textContent = employee.status === 'active' ? 'Active' : 'Separated';
+      status.textContent = employee.status === 'deleted' ? 'Deleted' : employee.status === 'active' ? 'Active' : 'Separated';
       row.insertCell().append(status);
       const actions = row.insertCell();
-      if (rights().can_edit) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'btn btn-outline';
-        button.textContent = 'Edit';
-        button.addEventListener('click', () => openEditor(employee.empno));
-        actions.append(button);
+      const self = employee.empno === currentUser?.empno;
+      if (employee.is_deleted || employee.status === 'deleted') {
+        if (rights().can_delete) addAction(actions, 'Restore', () => changeStatus(employee, 'restore'));
       } else {
-        actions.textContent = '—';
+        if (rights().can_edit) {
+          addAction(actions, 'Edit', () => openEditor(employee.empno));
+          if (!self) addAction(actions, 'Separation Date', () => openSeparationEditor(employee));
+        }
+        if (rights().can_delete && !self) addAction(actions, 'Delete', () => changeStatus(employee, 'delete'));
       }
+      if (!actions.childElementCount) actions.textContent = '—';
     }
   }
 
@@ -239,7 +331,7 @@
   $('employee-cancel').addEventListener('click', () => { if (!saving) closeEditor(); });
   $('employee-editor').addEventListener('submit', async event => {
     event.preventDefault();
-    if (!visible || saving || !(editingNumber ? rights().can_edit : rights().can_create)) return;
+    if (!visible || saving || statusSaving || !(editingNumber ? rights().can_edit : rights().can_create)) return;
     saving = true;
     $('employee-save').disabled = true;
     $('employee-cancel').disabled = true;
@@ -274,6 +366,15 @@
     }
   });
 
+  $('employee-separation-cancel').addEventListener('click', () => { if (!statusSaving) closeSeparationEditor(); });
+  $('employee-separation-clear').addEventListener('click', () => {
+    if (separationRecord) changeStatus(separationRecord, 'separation', null);
+  });
+  $('employee-separation-editor').addEventListener('submit', event => {
+    event.preventDefault();
+    if (separationRecord) changeStatus(separationRecord, 'separation', $('employee-separation-date').value);
+  });
+
   $('employee-search-form').addEventListener('submit', event => {
     event.preventDefault();
     showMessage($('employee-message'), '');
@@ -291,6 +392,9 @@
       title.textContent.trim() === 'Human Resources' && getModulePermission('Human Resources').can_view;
     panel.classList.toggle('hidden', !active);
     $('employee-add').classList.toggle('hidden', !rights().can_create);
+    $('employee-deleted-option').disabled = !rights().can_delete;
+    $('employee-deleted-option').hidden = !rights().can_delete;
+    if (!rights().can_delete && $('employee-status').value === 'deleted') $('employee-status').value = '';
     if (active && !visible) {
       visible = true;
       showMessage($('employee-message'), '');
@@ -300,7 +404,9 @@
       visible = false;
       requestSequence++;
       filterSequence++;
+      lifecycleSequence++;
       closeEditor();
+      closeSeparationEditor();
       $('employee-rows').replaceChildren();
       $('employee-count').textContent = '';
       $('employee-search-form').reset();
