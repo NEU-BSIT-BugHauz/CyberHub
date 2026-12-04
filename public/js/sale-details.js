@@ -12,6 +12,7 @@
     <div class="panel-heading">
       <div><h3>Sale Details</h3><p id="sale-details-heading" class="muted"></p></div>
       <button type="button" id="sale-detail-add" class="btn btn-primary hidden">Add Product</button>
+      <button type="button" id="sale-detail-payments" class="btn btn-outline" disabled>Payments</button>
       <button type="button" id="sale-detail-refresh" class="btn btn-outline">Refresh</button>
       <button type="button" id="sale-detail-close" class="btn btn-outline">Close</button>
     </div>
@@ -64,6 +65,7 @@
     generation++;
     listRequest++;
     selected = null;
+    document.dispatchEvent(new CustomEvent('cyberhub:sale-details-closed'));
     hideEditor();
     $('sale-detail-rows').replaceChildren();
     $('sale-detail-total').textContent = '';
@@ -109,11 +111,13 @@
     rowMessage('Loading sale details...');
     $('sale-detail-total').textContent = '';
     $('sale-detail-add').disabled = true;
+    $('sale-detail-payments').disabled = true;
     try {
       const data = await apiRequest(endpoint());
       if (!selected || !active() || request !== listRequest) return false;
       render(data);
       $('sale-detail-add').disabled = false;
+      $('sale-detail-payments').disabled = false;
       return true;
     } catch (error) {
       if (!selected || !active() || request !== listRequest) return false;
@@ -196,12 +200,17 @@
   $('sale-detail-cancel').addEventListener('click', () => { if (!busy) hideEditor(); });
   $('sale-detail-refresh').addEventListener('click', () => { if (!busy) { hideEditor(); message(''); load(); } });
   $('sale-detail-close').addEventListener('click', close);
+  $('sale-detail-payments').addEventListener('click', () => {
+    if (!selected || !active()) return;
+    document.dispatchEvent(new CustomEvent('cyberhub:sale-payments-open', { detail: selected }));
+  });
   $('sale-detail-editor').addEventListener('submit', async event => {
     event.preventDefault();
     if (!selected || !active() || busy || $('sale-detail-save').disabled ||
         !(editing ? rights().can_edit : rights().can_create)) return;
     const current = generation;
     const previous = editing;
+    const transno = selected.transno;
     const url = endpoint() + (previous ? '/' + encodeURIComponent(previous.prodcode) : '');
     const body = { prodcode: $('sale-detail-product').value, quantity: $('sale-detail-quantity').value };
     busy = true;
@@ -214,7 +223,7 @@
         hideEditor();
         if (await load()) message(previous ? 'Item updated.' : 'Item added.', 'success');
       }
-      document.dispatchEvent(new CustomEvent('cyberhub:sale-details-changed'));
+      document.dispatchEvent(new CustomEvent('cyberhub:sale-details-changed', { detail: { transno } }));
     } catch (error) {
       if (current === generation && selected && active()) {
         if (error.status === 401 || error.status === 403) hideEditor();
@@ -230,6 +239,7 @@
     if (!selected || !active() || !rights().can_delete || busy ||
         !window.confirm('Remove ' + item.prodcode + ' from this sale?')) return;
     const current = generation;
+    const transno = selected.transno;
     busy = true;
     try {
       await apiRequest(endpoint() + '/' + encodeURIComponent(item.prodcode), { method: 'DELETE' });
@@ -237,7 +247,7 @@
         hideEditor();
         if (await load()) message('Item removed.', 'success');
       }
-      document.dispatchEvent(new CustomEvent('cyberhub:sale-details-changed'));
+      document.dispatchEvent(new CustomEvent('cyberhub:sale-details-changed', { detail: { transno } }));
     } catch (error) {
       if (current === generation && selected && active()) message(error.message, 'error');
     } finally { busy = false; }

@@ -25,8 +25,9 @@ function auth(rights = {}, role = 'user') {
   pool.query.mockResolvedValueOnce({ rows: [{ user_id: 1, role, empno: 'EMP01' }] });
   if (role !== 'superadmin') pool.query.mockResolvedValueOnce({ rows: [{ module_name: 'Sales', ...rights }] });
 }
-function setup({ header = sale, pricedProduct = product, original = detail, inserted = detail, removed = detail, updated = detail, failure = null } = {}) {
+function setup({ header = sale, pricedProduct = product, original = detail, inserted = detail, removed = detail, updated = detail, failure = null, financials = { payment_count: 0 } } = {}) {
   client.query.mockImplementation(async sql => {
+    if (sql.includes('WITH line_totals')) return { rows: [financials] };
     if (sql.includes('FROM sales WHERE')) return { rows: header ? [header] : [] };
     if (sql.includes('FROM product p')) return { rows: pricedProduct ? [pricedProduct] : [] };
     if (sql.includes('FROM salesdetail') && sql.includes('FOR UPDATE')) return { rows: original ? [original] : [] };
@@ -199,4 +200,30 @@ test('handles database errors with rollback', async () => {
 });
 test('sums high-value amounts exactly without JavaScript number overflow', () => {
   expect(saleTotal([{line_total:'9999999999999999.99'},{line_total:'0.01'}])).toBe('10000000000000000.00');
+});
+
+test.each([
+  ['put', '/P00001', { ...input, quantity: '0.50' }],
+  ['delete', '/P00001', undefined]
+])('rolls back %s when the remaining sale total would be below payments', async (method, suffix, body) => {
+  auth({ can_edit: true, can_delete: true });
+  setup({ financials: { payment_count: 1, total_amount: '6.25', total_paid: '10.00' } });
+  const response = await signed(method, suffix).send(body);
+  expect(response.status).toBe(409);
+  expect(response.body.error).toMatch(/recorded payments/);
+  expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
+});
+
+test('allows an item change when the resulting sale total still covers recorded payments', async () => {
+  auth({ can_edit: true });
+  setup({ financials: { payment_count: 1, total_amount: '30.00', total_paid: '10.00' } });
+  expect((await signed('put', '/P00001').send(input)).status).toBe(200);
+  expect(client.query).toHaveBeenLastCalledWith('COMMIT');
+});
+
+test('prevents changes that leave a paid sale with unknown legacy totals', async () => {
+  auth({ can_delete: true });
+  setup({ financials: { payment_count: 1, total_amount: null, total_paid: '10.00' } });
+  expect((await signed('delete', '/P00001')).status).toBe(409);
+  expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
 });

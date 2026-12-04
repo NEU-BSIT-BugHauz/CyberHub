@@ -5,6 +5,8 @@ const { requireModulePermission, hasPermission } = require('../services/permissi
 const { withAuditTransaction } = require('../services/auditTransaction');
 const { EFFECTIVE_PRICE, getSaleDetails, saleTotal } = require('../services/saleDetailsService');
 
+const { ensurePaymentsCovered } = require('../services/paymentService');
+
 const router = express.Router({ mergeParams: true });
 const requireView = requireModulePermission('Sales', 'can_view');
 const requireCreate = requireModulePermission('Sales', 'can_create');
@@ -132,6 +134,7 @@ function sendOutcome(res, outcome, status = 200) {
   return res.status(status).json({ detail: outcome.detail });
 }
 function handleError(error, res, next) {
+  if (error.status === 409) return res.status(409).json({ error: error.message });
   if (error.code === '23505') return res.status(409).json({ error: 'Product already exists on this sale.' });
   if (error.code === '23503') return res.status(409).json({ error: 'The sale or product is no longer available.' });
   next(error);
@@ -156,7 +159,9 @@ router.post('/', requireCreate, async (req, res, next) => {
       const error = priceError(price);
       if (error) return error;
       const detail = await addLine(client, sale, input, price);
-      return detail ? { detail } : duplicate();
+      if (!detail) return duplicate();
+      await ensurePaymentsCovered(client, sale.transno);
+      return { detail };
     });
     return sendOutcome(res, outcome, 201);
   } catch (error) { return handleError(error, res, next); }
@@ -185,6 +190,7 @@ router.put('/:prodcode', requireEdit, validateProduct, async (req, res, next) =>
            RETURNING ${RETURNING}`,
           [sale.transno, original.prodcode, input.quantity, savedPrice.unitprice, savedPrice.price_effdate]
         );
+        await ensurePaymentsCovered(client, sale.transno);
         return { detail: result.rows[0] };
       }
       const error = priceError(price);
@@ -196,6 +202,7 @@ router.put('/:prodcode', requireEdit, validateProduct, async (req, res, next) =>
       if (!await removeLine(client, sale.transno, original.prodcode, req.currentUser.user_id)) {
         throw new Error('Original sale item changed before replacement.');
       }
+      await ensurePaymentsCovered(client, sale.transno);
       return { detail };
     });
     return sendOutcome(res, outcome);
@@ -208,7 +215,9 @@ router.delete('/:prodcode', requireDelete, validateProduct, async (req, res, nex
       const sale = await saleHeader(client, req.params.transno, true);
       if (!sale) return noSale();
       const detail = await removeLine(client, sale.transno, req.params.prodcode, req.currentUser.user_id);
-      return detail ? { detail } : noLine();
+      if (!detail) return noLine();
+      await ensurePaymentsCovered(client, sale.transno);
+      return { detail };
     });
     return sendOutcome(res, outcome);
   } catch (error) { return handleError(error, res, next); }
