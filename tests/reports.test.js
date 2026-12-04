@@ -119,7 +119,7 @@ test.each([['a','b'],'x'.repeat(151)])('invalid search parameter %j is rejected'
   expect((await signed('product-master-list').query({search})).status).toBe(400);
   expect(pool.query).toHaveBeenCalledTimes(2);
 });
-test.each(['missing','constructor','__proto__','top-sales'])('unsupported report %s returns 404 without data query', async name => {
+test.each(['missing','constructor','__proto__','top-inventory'])('unsupported report %s returns 404 without data query', async name => {
   auth([reportView]);
   expect((await signed(name)).status).toBe(404);
   expect(pool.query).toHaveBeenCalledTimes(2);

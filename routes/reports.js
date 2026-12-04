@@ -3,6 +3,8 @@ const { pool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { requireModulePermission, hasPermission, JOB_HISTORY_RIGHT } = require('../services/permissionService');
 
+const { validateRankingFilters, getSalesRanking } = require('../services/salesReportService');
+
 const router = express.Router();
 const requireView = requireModulePermission('Reports', 'can_view');
 
@@ -51,6 +53,9 @@ const REPORTS = Object.freeze({
     title: 'All Employees',
     query: `${EMPLOYEE_QUERY} ${EMPLOYEE_SEARCH} ${EMPLOYEE_ORDER}`
   },
+  'top-customers': { title: 'Top Customers', ranked: true },
+  'top-products': { title: 'Top Products', ranked: true },
+  'top-sales': { title: 'Top Sales', ranked: true },
   'employee-job-history': {
     title: 'Employee Job History',
     sensitive: true,
@@ -86,6 +91,15 @@ router.get('/:report', requireView, async (req, res, next) => {
     return res.status(400).json({ error: 'Search must be 150 characters or fewer.' });
   }
   try {
+    if (report.ranked) {
+      const { filters, error } = validateRankingFilters(name, req.query);
+      if (error) return res.status(400).json({ error });
+      const ranking = await getSalesRanking(pool, name, search.trim(), filters);
+      return res.json({
+        report: name, title: report.title, generated_at: new Date().toISOString(),
+        filters, rows: ranking.rows, excluded_incomplete_count: ranking.excluded_incomplete_count
+      });
+    }
     const result = await pool.query(report.query, [search.trim()]);
     return res.json({
       report: name,
