@@ -145,6 +145,8 @@ app.use('/api/employees/:empno/job-history', jobHistoryRoutes);
 
 // SALES: TRANSACTION HEADERS
 const salesRoutes = require('./routes/sales');
+const saleDetailsRoutes = require('./routes/saleDetails');
+app.use('/api/sales/:transno/details', saleDetailsRoutes);
 app.use('/api/sales', salesRoutes);
 
 // GLOBAL ERROR HANDLER
