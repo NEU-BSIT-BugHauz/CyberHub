@@ -203,6 +203,9 @@
         ...(action === 'separation' ? { body: JSON.stringify({ sepdate }) } : {})
       });
       if (visible && request === lifecycleSequence) {
+        document.dispatchEvent(new CustomEvent('cyberhub:employee-status-changed', {
+          detail: { empno: employee.empno }
+        }));
         closeEditor();
         closeSeparationEditor();
         if (await loadEmployees()) {
@@ -296,6 +299,9 @@
           if (!self) addAction(actions, 'Separation Date', () => openSeparationEditor(employee));
         }
         if (rights().can_delete && !self) addAction(actions, 'Delete', () => changeStatus(employee, 'delete'));
+        if (isSuperadmin()) addAction(actions, 'Job History', () => {
+          document.dispatchEvent(new CustomEvent('cyberhub:job-history-open', { detail: employee }));
+        });
       }
       if (!actions.childElementCount) actions.textContent = '—';
     }
@@ -375,6 +381,9 @@
     if (separationRecord) changeStatus(separationRecord, 'separation', $('employee-separation-date').value);
   });
 
+  document.addEventListener('cyberhub:job-history-changed', () => {
+    if (visible) loadEmployees();
+  });
   $('employee-search-form').addEventListener('submit', event => {
     event.preventDefault();
     showMessage($('employee-message'), '');
