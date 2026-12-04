@@ -88,7 +88,7 @@ test.each([
   '?department=LONG',
   '?department=%24IT',
   '?job=LONG1',
-  '?status=deleted',
+  '?status=unknown',
   '?gender=X',
   '?search=EMP01&search=EMP02',
   '?status=active&status=separated',
