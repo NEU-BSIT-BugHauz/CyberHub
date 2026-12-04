@@ -1,0 +1,82 @@
+/* Printable report content is generated only when an authorized report is
+   refreshed for print; no other management-portal data is included. */
+#report-print-output {
+  display: none;
+}
+
+.report-search-controls {
+  margin-bottom: 16px;
+}
+
+.report-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 8px 0 14px;
+}
+
+#report-result {
+  margin-top: 20px;
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 14mm;
+  }
+
+  body.printing-report {
+    color: #000;
+    background: #fff;
+  }
+
+  body.printing-report > :not(#report-print-output) {
+    display: none !important;
+  }
+
+  body.printing-report #report-print-output {
+    display: block !important;
+    color: #000 !important;
+    background: #fff !important;
+    font: 10pt Arial, sans-serif;
+    width: 100%;
+  }
+
+  #report-print-output h2, #report-print-output h3,
+  #report-print-output .muted, #report-print-output .report-metadata {
+    color: #000 !important;
+  }
+
+  #report-print-output .table-wrapper {
+    overflow: visible !important;
+    border: 0;
+  }
+
+  #report-print-output table {
+    width: 100%;
+    min-width: 0 !important;
+    border-collapse: collapse;
+    table-layout: auto;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  #report-print-output th, #report-print-output td {
+    padding: 5px;
+    border: 1px solid #b7b7b7;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 9pt;
+    color: #000 !important;
+    background: #fff !important;
+  }
+
+  #report-print-output thead {
+    display: table-header-group;
+  }
+
+  #report-print-output tr {
+    break-inside: avoid;
+  }
+}
