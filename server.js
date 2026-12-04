@@ -147,6 +147,8 @@ app.use('/api/employees/:empno/job-history', jobHistoryRoutes);
 const salesRoutes = require('./routes/sales');
 const saleDetailsRoutes = require('./routes/saleDetails');
 app.use('/api/sales/:transno/details', saleDetailsRoutes);
+const paymentsRoutes = require('./routes/payments');
+app.use('/api/sales/:transno/payments', paymentsRoutes);
 app.use('/api/sales', salesRoutes);
 
 // GLOBAL ERROR HANDLER
