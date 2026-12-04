@@ -143,6 +143,10 @@ app.use('/api/employees', employeesRoutes);
 const jobHistoryRoutes = require('./routes/jobHistory');
 app.use('/api/employees/:empno/job-history', jobHistoryRoutes);
 
+// SALES: TRANSACTION HEADERS
+const salesRoutes = require('./routes/sales');
+app.use('/api/sales', salesRoutes);
+
 // GLOBAL ERROR HANDLER
 app.use((err, _req, res, _next) => {
   console.error(err);
