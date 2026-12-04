@@ -2,9 +2,71 @@ const express = require('express');
 const { pool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { requireModulePermission } = require('../services/permissionService');
+const { withAuditTransaction } = require('../services/auditTransaction');
 
 const router = express.Router();
 const requireView = requireModulePermission('Human Resources', 'can_view');
+const requireCreate = requireModulePermission('Human Resources', 'can_create');
+const requireEdit = requireModulePermission('Human Resources', 'can_edit');
+const EMPNO_PATTERN = /^[A-Za-z0-9]{5}$/;
+const EDITABLE_FIELDS = new Set(['empno', 'firstname', 'lastname', 'gender', 'birthdate', 'hiredate']);
+const EMPLOYEE_FIELDS = `empno, firstname, lastname, gender,
+  to_char(birthdate, 'YYYY-MM-DD') AS birthdate,
+  to_char(hiredate, 'YYYY-MM-DD') AS hiredate`;
+
+function validateEmployeeNumber(req, res, next) {
+  if (!EMPNO_PATTERN.test(req.params.empno)) {
+    return res.status(400).json({ error: 'Employee number must be exactly five letters or numbers.' });
+  }
+  next();
+}
+
+// Reject invalid calendar dates rather than allowing JavaScript's date rollover.
+function validDate(value) {
+  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + 'T00:00:00Z');
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function employeeInput(body, existingNumber = null) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { error: 'Invalid employee data.' };
+  }
+  if (Object.keys(body).some(key => !EDITABLE_FIELDS.has(key))) {
+    return { error: 'Only employee number, name, gender, birth date and hire date may be submitted.' };
+  }
+  if (!existingNumber && (typeof body.empno !== 'string' || !EMPNO_PATTERN.test(body.empno.trim()))) {
+    return { error: 'Employee number must be exactly five letters or numbers.' };
+  }
+  if (existingNumber && body.empno !== undefined && body.empno !== existingNumber) {
+    return { error: 'Employee number cannot be changed.' };
+  }
+  for (const [key, label] of [['firstname', 'First name'], ['lastname', 'Last name']]) {
+    if (typeof body[key] !== 'string' || !body[key].trim() || body[key].trim().length > 15) {
+      return { error: label + ' must be 1–15 characters.' };
+    }
+  }
+
+  const gender = body.gender == null || body.gender === '' ? null : body.gender;
+  if (gender !== null && !['M', 'F'].includes(gender)) return { error: 'Gender must be M or F.' };
+  const birthdate = body.birthdate == null || body.birthdate === '' ? null : body.birthdate;
+  const hiredate = body.hiredate == null || body.hiredate === '' ? null : body.hiredate;
+  if (birthdate !== null && !validDate(birthdate)) return { error: 'Invalid birth date.' };
+  if (hiredate !== null && !validDate(hiredate)) return { error: 'Invalid hire date.' };
+  if (birthdate && birthdate > new Date().toISOString().slice(0, 10)) {
+    return { error: 'Birth date cannot be in the future.' };
+  }
+  if (birthdate && hiredate && hiredate < birthdate) {
+    return { error: 'Hire date cannot be earlier than birth date.' };
+  }
+  return { employee: {
+    empno: existingNumber || body.empno.trim().toUpperCase(),
+    firstname: body.firstname.trim(),
+    lastname: body.lastname.trim(),
+    gender, birthdate, hiredate
+  } };
+}
+
 
 router.get('/', requireAuth, requireView, async (req, res, next) => {
   try {
@@ -70,6 +132,76 @@ router.get('/', requireAuth, requireView, async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+// Editor data is only available to users who may both view and edit employees.
+router.get('/:empno/edit', requireAuth, requireView, requireEdit, validateEmployeeNumber, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT ${EMPLOYEE_FIELDS}
+       FROM employee WHERE empno = $1 AND is_deleted = FALSE`, [req.params.empno]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Employee not found.' });
+    res.json({ employee: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
+router.post('/', requireAuth, requireCreate, async (req, res, next) => {
+  const input = employeeInput(req.body);
+  if (input.error) return res.status(400).json({ error: input.error });
+  const e = input.employee;
+  try {
+    const result = await withAuditTransaction(req.currentUser.user_id, client => client.query(
+      `INSERT INTO employee (empno, firstname, lastname, gender, birthdate, hiredate)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING ${EMPLOYEE_FIELDS}`,
+      [e.empno, e.firstname, e.lastname, e.gender, e.birthdate, e.hiredate]
+    ));
+    res.status(201).json({ employee: result.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'Employee number already exists.' });
+    next(error);
+  }
+});
+
+router.put('/:empno', requireAuth, requireEdit, validateEmployeeNumber, async (req, res, next) => {
+  const input = employeeInput(req.body, req.params.empno);
+  if (input.error) return res.status(400).json({ error: input.error });
+  const e = input.employee;
+  try {
+    const outcome = await withAuditTransaction(req.currentUser.user_id, async client => {
+      // Lock the employee so a concurrent separation or deletion cannot create
+      // conflicting dates while this edit is in progress.
+      const existing = await client.query(
+        `SELECT to_char(sepdate, 'YYYY-MM-DD') AS sepdate
+         FROM employee WHERE empno = $1 AND is_deleted = FALSE FOR UPDATE`, [e.empno]
+      );
+      if (!existing.rows.length) return { status: 404, error: 'Employee not found.' };
+      const { sepdate } = existing.rows[0];
+      if (sepdate && ((e.hiredate && e.hiredate > sepdate) || (e.birthdate && e.birthdate > sepdate))) {
+        return { status: 400, error: 'Birth and hire dates cannot be after the separation date.' };
+      }
+
+      const result = await client.query(
+        `UPDATE employee
+         SET firstname = $2, lastname = $3, gender = $4, birthdate = $5, hiredate = $6
+         WHERE empno = $1 AND is_deleted = FALSE
+         RETURNING ${EMPLOYEE_FIELDS}`,
+        [e.empno, e.firstname, e.lastname, e.gender, e.birthdate, e.hiredate]
+      );
+
+      // Keep the linked login display name synchronized without changing its
+      // email, role, status, account permissions or password.
+      await client.query(
+        `UPDATE users SET full_name = $2, updated_at = NOW()
+         WHERE empno = $1 AND full_name IS DISTINCT FROM $2`,
+        [e.empno, e.firstname + ' ' + e.lastname]
+      );
+      return { employee: result.rows[0] };
+    });
+    if (outcome.error) return res.status(outcome.status).json({ error: outcome.error });
+    res.json({ employee: outcome.employee });
+  } catch (error) { next(error); }
 });
 
 module.exports = router;

@@ -15,6 +15,7 @@
         <p class="muted">Search and filter employee information and current assignments.</p>
       </div>
       <span class="muted" id="employee-count" aria-live="polite"></span>
+      <button type="button" class="btn btn-primary hidden" id="employee-add">Add Employee</button>
     </div>
     <div class="message" id="employee-message" role="status"></div>
     <form id="employee-search-form" class="form-grid">
@@ -51,10 +52,40 @@
         <button class="btn btn-outline" id="employee-reset" type="button">Reset / Refresh</button>
       </div>
     </form>
+    <form id="employee-editor" class="form-grid hidden">
+      <div class="form-field">
+        <label for="employee-number">Employee number</label>
+        <input id="employee-number" required maxlength="5" minlength="5" pattern="[A-Za-z0-9]{5}" autocomplete="off" placeholder="EMP01">
+      </div>
+      <div class="form-field">
+        <label for="employee-firstname">First name</label>
+        <input id="employee-firstname" required maxlength="15" autocomplete="given-name">
+      </div>
+      <div class="form-field">
+        <label for="employee-lastname">Last name</label>
+        <input id="employee-lastname" required maxlength="15" autocomplete="family-name">
+      </div>
+      <div class="form-field">
+        <label for="employee-edit-gender">Gender</label>
+        <select id="employee-edit-gender"><option value="">Not specified</option><option value="M">Male</option><option value="F">Female</option></select>
+      </div>
+      <div class="form-field">
+        <label for="employee-birthdate">Birth date</label>
+        <input id="employee-birthdate" type="date">
+      </div>
+      <div class="form-field">
+        <label for="employee-hiredate">Hire date</label>
+        <input id="employee-hiredate" type="date">
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" id="employee-save" type="submit">Save Employee</button>
+        <button class="btn btn-outline" id="employee-cancel" type="button">Cancel</button>
+      </div>
+    </form>
     <div class="table-wrapper">
       <table>
         <thead>
-          <tr><th>Employee no.</th><th>Name</th><th>Gender</th><th>Department</th><th>Job</th><th>Hire date</th><th>Separation date</th><th>Status</th></tr>
+          <tr><th>Employee no.</th><th>Name</th><th>Gender</th><th>Department</th><th>Job</th><th>Hire date</th><th>Separation date</th><th>Status</th><th>Actions</th></tr>
         </thead>
         <tbody id="employee-rows"></tbody>
       </table>
@@ -64,11 +95,54 @@
   let visible = false;
   let requestSequence = 0;
   let filterSequence = 0;
+  let editorSequence = 0;
+  let editingNumber = null;
+  let saving = false;
+
+  const rights = () => getModulePermission('Human Resources');
+
+  function closeEditor() {
+    editorSequence++;
+    editingNumber = null;
+    $('employee-editor').reset();
+    $('employee-editor').classList.add('hidden');
+    $('employee-number').readOnly = false;
+  }
+
+  function fillEditor(employee = null) {
+    editingNumber = employee?.empno ?? null;
+    $('employee-editor').reset();
+    $('employee-number').value = editingNumber ?? '';
+    $('employee-number').readOnly = Boolean(editingNumber);
+    $('employee-firstname').value = employee?.firstname ?? '';
+    $('employee-lastname').value = employee?.lastname ?? '';
+    $('employee-edit-gender').value = employee?.gender ?? '';
+    $('employee-birthdate').value = employee?.birthdate ?? '';
+    $('employee-hiredate').value = employee?.hiredate ?? '';
+    $('employee-birthdate').max = new Date().toISOString().slice(0, 10);
+    $('employee-editor').classList.remove('hidden');
+    $(editingNumber ? 'employee-firstname' : 'employee-number').focus();
+  }
+
+  async function openEditor(empno = null) {
+    if (!visible || saving || !(empno ? rights().can_edit : rights().can_create)) return;
+    closeEditor();
+    showMessage($('employee-message'), '');
+    const request = editorSequence;
+    if (!empno) return fillEditor();
+    try {
+      const data = await apiRequest('/api/employees/' + encodeURIComponent(empno) + '/edit');
+      if (visible && request === editorSequence) fillEditor(data.employee);
+    } catch (error) {
+      if (visible && request === editorSequence) showMessage($('employee-message'), error.message, 'error');
+    }
+  }
+
 
   function rowMessage(text) {
     const row = $('employee-rows').insertRow();
     const cell = row.insertCell();
-    cell.colSpan = 8;
+    cell.colSpan = 9;
     cell.textContent = text;
   }
 
@@ -121,6 +195,17 @@
       status.className = 'status ' + (employee.status === 'active' ? 'active' : 'blocked');
       status.textContent = employee.status === 'active' ? 'Active' : 'Separated';
       row.insertCell().append(status);
+      const actions = row.insertCell();
+      if (rights().can_edit) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-outline';
+        button.textContent = 'Edit';
+        button.addEventListener('click', () => openEditor(employee.empno));
+        actions.append(button);
+      } else {
+        actions.textContent = '—';
+      }
     }
   }
 
@@ -138,15 +223,56 @@
         gender: $('employee-gender').value
       });
       const data = await apiRequest('/api/employees?' + params);
-      if (!visible || request !== requestSequence) return;
+      if (!visible || request !== requestSequence) return false;
       renderEmployees(data.employees);
+      return true;
     } catch (error) {
       if (!visible || request !== requestSequence) return;
       $('employee-rows').replaceChildren();
       rowMessage('Unable to load employees.');
       showMessage($('employee-message'), error.message, 'error');
+      return false;
     }
   }
+
+  $('employee-add').addEventListener('click', () => openEditor());
+  $('employee-cancel').addEventListener('click', () => { if (!saving) closeEditor(); });
+  $('employee-editor').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!visible || saving || !(editingNumber ? rights().can_edit : rights().can_create)) return;
+    saving = true;
+    $('employee-save').disabled = true;
+    $('employee-cancel').disabled = true;
+    const code = editingNumber;
+    const request = editorSequence;
+    const payload = {
+      empno: code || $('employee-number').value.trim().toUpperCase(),
+      firstname: $('employee-firstname').value.trim(),
+      lastname: $('employee-lastname').value.trim(),
+      gender: $('employee-edit-gender').value || null,
+      birthdate: $('employee-birthdate').value || null,
+      hiredate: $('employee-hiredate').value || null
+    };
+    try {
+      await apiRequest(code ? '/api/employees/' + encodeURIComponent(code) : '/api/employees', {
+        method: code ? 'PUT' : 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (visible && request === editorSequence) {
+        closeEditor();
+        if (!code) $('employee-search-form').reset();
+        if (await loadEmployees()) {
+          showMessage($('employee-message'), code ? 'Employee updated.' : 'Employee created.', 'success');
+        }
+      }
+    } catch (error) {
+      if (visible && request === editorSequence) showMessage($('employee-message'), error.message, 'error');
+    } finally {
+      saving = false;
+      $('employee-save').disabled = false;
+      $('employee-cancel').disabled = false;
+    }
+  });
 
   $('employee-search-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -164,6 +290,7 @@
     const active = !dashboard.classList.contains('hidden') && !view.classList.contains('hidden') &&
       title.textContent.trim() === 'Human Resources' && getModulePermission('Human Resources').can_view;
     panel.classList.toggle('hidden', !active);
+    $('employee-add').classList.toggle('hidden', !rights().can_create);
     if (active && !visible) {
       visible = true;
       showMessage($('employee-message'), '');
@@ -173,6 +300,7 @@
       visible = false;
       requestSequence++;
       filterSequence++;
+      closeEditor();
       $('employee-rows').replaceChildren();
       $('employee-count').textContent = '';
       $('employee-search-form').reset();
