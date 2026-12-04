@@ -204,7 +204,7 @@
       });
       if (visible && request === lifecycleSequence) {
         document.dispatchEvent(new CustomEvent('cyberhub:employee-status-changed', {
-          detail: { empno: employee.empno }
+          detail: { empno: employee.empno, action }
         }));
         closeEditor();
         closeSeparationEditor();
@@ -294,6 +294,9 @@
       if (employee.is_deleted || employee.status === 'deleted') {
         if (rights().can_delete) addAction(actions, 'Restore', () => changeStatus(employee, 'restore'));
       } else {
+        addAction(actions, 'View Profile', () => {
+          document.dispatchEvent(new CustomEvent('cyberhub:employee-profile-open', { detail: employee }));
+        });
         if (rights().can_edit) {
           addAction(actions, 'Edit', () => openEditor(employee.empno));
           if (!self) addAction(actions, 'Separation Date', () => openSeparationEditor(employee));
@@ -357,6 +360,9 @@
         body: JSON.stringify(payload)
       });
       if (visible && request === editorSequence) {
+        if (code) document.dispatchEvent(new CustomEvent('cyberhub:employee-profile-changed', {
+          detail: { empno: code }
+        }));
         closeEditor();
         if (!code) $('employee-search-form').reset();
         if (await loadEmployees()) {

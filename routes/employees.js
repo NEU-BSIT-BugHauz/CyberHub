@@ -3,6 +3,7 @@ const { pool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { requireModulePermission } = require('../services/permissionService');
 const { withAuditTransaction } = require('../services/auditTransaction');
+const { getJobHistory, buildTimeline } = require('../services/jobHistoryService');
 
 const router = express.Router();
 const requireView = requireModulePermission('Human Resources', 'can_view');
@@ -145,6 +146,45 @@ router.get('/', requireAuth, requireView, requireDeletedListPermission, async (r
   } catch (error) {
     next(error);
   }
+});
+
+// Basic employee details are visible to HR viewers. The timeline and salary
+// stay superadmin-only until S3-DEV-08 adds the dedicated View Job History right.
+router.get('/:empno/profile', requireAuth, requireView, validateEmployeeNumber, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT e.empno, e.firstname, e.lastname, e.gender,
+              to_char(e.birthdate, 'YYYY-MM-DD') AS birthdate,
+              to_char(e.hiredate, 'YYYY-MM-DD') AS hiredate,
+              to_char(e.sepdate, 'YYYY-MM-DD') AS sepdate,
+              CASE WHEN e.sepdate IS NULL THEN 'active' ELSE 'separated' END AS status,
+              assignment.jobcode, j.jobdesc, assignment.deptcode, d.deptname,
+              to_char(assignment.effdate, 'YYYY-MM-DD') AS current_effdate,
+              to_char(CURRENT_DATE, 'YYYY-MM-DD') AS as_of
+       FROM employee e
+       LEFT JOIN LATERAL (
+         SELECT h.jobcode, h.deptcode, h.effdate
+         FROM jobhistory h
+         WHERE h.empno = e.empno
+           AND h.effdate <= LEAST(CURRENT_DATE, COALESCE(e.sepdate, CURRENT_DATE))
+         ORDER BY h.effdate DESC, h.jobcode DESC
+         LIMIT 1
+       ) assignment ON TRUE
+       LEFT JOIN job j ON j.jobcode = assignment.jobcode
+       LEFT JOIN department d ON d.deptcode = assignment.deptcode
+       WHERE e.empno = $1 AND e.is_deleted = FALSE`, [req.params.empno]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Employee not found.' });
+    const { current_effdate, as_of, ...employee } = result.rows[0];
+    const canViewJobHistory = req.currentUser.role === 'superadmin';
+    let jobHistory = null;
+    if (canViewJobHistory) {
+      const records = await getJobHistory(pool, employee.empno);
+      jobHistory = buildTimeline(records, employee, current_effdate, as_of);
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json({ employee, can_view_job_history: canViewJobHistory, job_history: jobHistory });
+  } catch (error) { next(error); }
 });
 
 // Editor data is only available to users who may both view and edit employees.

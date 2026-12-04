@@ -1,0 +1,78 @@
+/* Employee profile and job timeline within the HR workspace. */
+#employee-profile-panel .employee-profile-heading {
+  flex-wrap: wrap;
+}
+#employee-profile-panel .employee-profile-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+  margin: 16px 0 24px;
+}
+#employee-profile-panel .employee-profile-field {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px 14px;
+  background: var(--surface-light);
+}
+#employee-profile-panel .employee-profile-field dt {
+  color: var(--muted);
+  font-size: .78rem;
+  margin-bottom: 5px;
+}
+#employee-profile-panel .employee-profile-field dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#employee-profile-panel .employee-timeline {
+  list-style: none;
+  padding-left: 14px;
+  margin: 16px 0 0 5px;
+  border-left: 2px solid var(--border);
+}
+#employee-profile-panel .employee-timeline-item {
+  position: relative;
+  margin-bottom: 15px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-light);
+}
+#employee-profile-panel .employee-timeline-item::before {
+  content: '';
+  position: absolute;
+  top: 18px;
+  left: -21px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--muted);
+}
+#employee-profile-panel .employee-timeline-item.current::before,
+#employee-profile-panel .employee-timeline-item.last_assignment::before {
+  background: var(--success);
+}
+#employee-profile-panel .employee-timeline-item.scheduled::before {
+  background: var(--warning);
+}
+#employee-profile-panel .employee-timeline-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 0;
+}
+#employee-profile-panel .employee-timeline-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 7px;
+  font-size: .86rem;
+}
+#employee-profile-panel .employee-profile-subheading {
+  margin-top: 3px;
+  font-size: 1rem;
+}
