@@ -157,6 +157,10 @@ app.use('/api/sales', salesRoutes);
 const reportsRoutes = require('./routes/reports');
 app.use('/api/reports', reportsRoutes);
 
+// SUPERADMIN AUDIT LOG VIEWER
+const auditLogsRoutes = require('./routes/auditLogs');
+app.use('/api/audit-logs', auditLogsRoutes);
+
 // GLOBAL ERROR HANDLER
 app.use((err, _req, res, _next) => {
   console.error(err);

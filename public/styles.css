@@ -1231,3 +1231,8 @@ tbody tr:hover {
     padding: 18px;
   }
 }
+
+/* Read-only audit history. Keep long values readable without widening the page. */
+.audit-pagination { margin-top: 16px; align-items: center; }
+.audit-diff td { white-space: normal; overflow-wrap: anywhere; max-width: 360px; vertical-align: top; }
+.audit-diff td:nth-child(2), .audit-diff td:nth-child(3) { min-width: 150px; }
