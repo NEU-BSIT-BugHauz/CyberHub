@@ -6,15 +6,16 @@ const EFFECTIVE_PRICE = `SELECT ph.unitprice, ph.effdate FROM pricehist ph
       AND ph.is_deleted = FALSE AND ph.unitprice > 0
     ORDER BY ph.effdate DESC LIMIT 1`;
 
-async function getSaleDetails(client, transno) {
+async function getSaleDetails(client, transno, deleted = false) {
   const result = await client.query(
     `SELECT d.transno, d.prodcode, p.description, p.unit,
             d.quantity::text AS quantity, d.unitprice::text AS unitprice,
             to_char(d.price_effdate, 'YYYY-MM-DD') AS price_effdate,
-            ROUND(d.quantity * d.unitprice, 2)::text AS line_total
+            ROUND(d.quantity * d.unitprice, 2)::text AS line_total,
+            d.is_deleted, d.stamp, d.deleted_at, d.deleted_by
      FROM salesdetail d
      LEFT JOIN product p ON p.prodcode = d.prodcode
-     WHERE d.transno = $1 AND d.is_deleted = FALSE
+     WHERE d.transno = $1 AND d.is_deleted = ${deleted ? 'TRUE' : 'FALSE'}
      ORDER BY d.prodcode`,
     [transno]
   );

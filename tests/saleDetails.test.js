@@ -136,13 +136,12 @@ test('blocks missing, inactive or unpriced products', async () => {
   expect((await signed('post').send(input)).status).toBe(409);
   expect(mutations()).toHaveLength(0);
 });
-test('does not overwrite duplicate active lines; re-add can reactivate a deleted line', async () => {
+test('does not overwrite duplicate active or deleted lines; restore explicitly', async () => {
   auth({can_create:true});setup({inserted:null});
   expect((await signed('post').send(input)).status).toBe(409);
   const [sql] = mutations()[0];
-  expect(sql).toContain('ON CONFLICT (transno, prodcode) DO UPDATE');
-  expect(sql).toContain('WHERE salesdetail.is_deleted = TRUE');
-  expect(sql).toContain('deleted_at = NULL, deleted_by = NULL');
+  expect(sql).toContain('ON CONFLICT (transno, prodcode) DO NOTHING');
+  expect(sql).not.toContain('is_deleted = FALSE');
 });
 test('quantity edit uses the saved price even if price history changed or disappeared', async () => {
   auth({can_edit:true});setup({pricedProduct:{...product,unitprice:null}});

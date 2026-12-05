@@ -49,11 +49,17 @@ async function saleHeader(client, transno, lock = false) {
 router.use(requireAuth, validateTransaction);
 
 router.get('/', requireView, async (req, res, next) => {
+  const status = req.query.status ?? 'active';
+  if (!['active', 'deleted'].includes(status)) return res.status(400).json({ error: 'Invalid item status.' });
+  if (status === 'deleted' && req.currentUser.role !== 'superadmin' &&
+      !hasPermission(req.modulePermissions, 'Sales', 'can_delete')) {
+    return res.status(403).json({ error: 'Delete permission is required to view deleted items.' });
+  }
   try {
     const sale = await saleHeader(pool, req.params.transno);
     if (!sale) return res.status(404).json({ error: 'Active sale not found.' });
-    const details = await getSaleDetails(pool, sale.transno);
-    res.json({ sale, details, total_amount: saleTotal(details) });
+    const details = await getSaleDetails(pool, sale.transno, status === 'deleted');
+    res.json({ sale, details, total_amount: status === 'deleted' ? null : saleTotal(details) });
   } catch (error) { next(error); }
 });
 
@@ -81,7 +87,7 @@ router.get('/products', requireView, async (req, res, next) => {
 
 const RETURNING = `transno, prodcode, quantity::text AS quantity,
   unitprice::text AS unitprice, to_char(price_effdate, 'YYYY-MM-DD') AS price_effdate,
-  ROUND(quantity * unitprice, 2)::text AS line_total`;
+  ROUND(quantity * unitprice, 2)::text AS line_total, is_deleted, stamp, deleted_at, deleted_by`;
 
 async function activeProductPrice(client, sale, prodcode) {
   // Lock the product against concurrent deactivation and use the sale date,
@@ -105,16 +111,12 @@ async function existingLine(client, transno, prodcode) {
   return result.rows[0];
 }
 async function addLine(client, sale, input, price) {
-  // A deleted composite key is reused intentionally when the product is
-  // re-added. Existing active lines are never overwritten by a create.
+  // A deleted composite key remains reserved. Only explicit restore may
+  // reactivate it, without silently replacing its historical quantity/price.
   const result = await client.query(
     `INSERT INTO salesdetail (transno, prodcode, quantity, unitprice, price_effdate)
      VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (transno, prodcode) DO UPDATE SET
-       quantity = EXCLUDED.quantity, unitprice = EXCLUDED.unitprice,
-       price_effdate = EXCLUDED.price_effdate, is_deleted = FALSE,
-       deleted_at = NULL, deleted_by = NULL
-     WHERE salesdetail.is_deleted = TRUE
+     ON CONFLICT (transno, prodcode) DO NOTHING
      RETURNING ${RETURNING}`,
     [sale.transno, input.prodcode, input.quantity, price.unitprice, price.price_effdate]
   );
@@ -136,12 +138,12 @@ function sendOutcome(res, outcome, status = 200) {
 function handleError(error, res, next) {
   if (error.status === 409) return res.status(409).json({ error: error.message });
   if (error.code === '23505') return res.status(409).json({ error: 'Product already exists on this sale.' });
-  if (error.code === '23503') return res.status(409).json({ error: 'The sale or product is no longer available.' });
+  if (['23503', '23514', 'P0001'].includes(error.code)) return res.status(409).json({ error: 'The sale or product is no longer available.' });
   next(error);
 }
 const noSale = () => ({ status: 404, error: 'Active sale not found.' });
 const noLine = () => ({ status: 404, error: 'Active sale item not found.' });
-const duplicate = () => ({ status: 409, error: 'Product already exists on this sale. Edit its quantity instead.' });
+const duplicate = () => ({ status: 409, error: 'Product already exists on this sale. Edit the active item or restore the deleted item.' });
 function priceError(price) {
   if (!price) return { status: 404, error: 'Active product not found.' };
   if (price.unitprice == null) return { status: 409, error: 'No valid product price exists on the sale date.' };
@@ -218,6 +220,31 @@ router.delete('/:prodcode', requireDelete, validateProduct, async (req, res, nex
       if (!detail) return noLine();
       await ensurePaymentsCovered(client, sale.transno);
       return { detail };
+    });
+    return sendOutcome(res, outcome);
+  } catch (error) { return handleError(error, res, next); }
+});
+
+router.patch('/:prodcode/restore', requireDelete, validateProduct, async (req, res, next) => {
+  try {
+    const outcome = await withAuditTransaction(req.currentUser.user_id, async client => {
+      const sale = await saleHeader(client, req.params.transno, true);
+      if (!sale) return noSale();
+      const product = await client.query(
+        'SELECT prodcode FROM product WHERE prodcode = $1 AND is_deleted = FALSE FOR SHARE',
+        [req.params.prodcode]
+      );
+      if (!product.rows.length) return { status: 409, error: 'Restore the product before restoring this item.' };
+      // Keep the original recorded quantity and price, including legacy nulls.
+      // Financial validation prevents paid transactions from becoming invalid.
+      const restored = await client.query(
+        `UPDATE salesdetail SET is_deleted = FALSE, deleted_at = NULL, deleted_by = NULL
+         WHERE transno = $1 AND prodcode = $2 AND is_deleted = TRUE
+         RETURNING ${RETURNING}`, [sale.transno, req.params.prodcode]
+      );
+      if (!restored.rows.length) return { status: 404, error: 'Deleted sale item not found.' };
+      await ensurePaymentsCovered(client, sale.transno);
+      return { detail: restored.rows[0] };
     });
     return sendOutcome(res, outcome);
   } catch (error) { return handleError(error, res, next); }
