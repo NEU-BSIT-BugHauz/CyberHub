@@ -166,6 +166,7 @@
       const result = await apiRequest(endpoint(), {
         method: 'POST', body: JSON.stringify({ paydate: $('payment-date').value, amount })
       });
+      document.dispatchEvent(new CustomEvent('cyberhub:sales-changed'));
       if (current === generation && selected && active()) {
         hideEditor();
         render(result);
