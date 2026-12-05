@@ -63,6 +63,7 @@ const CONTENT_VIEWS = {
   'user-management': 'user-management-view',
   permissions: 'permissions-view',
   superadmin: 'superadmin-view',
+  'audit-log': 'audit-log-view',
 };
 
 const resetToken = new URLSearchParams(window.location.search).get('token');
@@ -243,7 +244,7 @@ function showContentView(view, moduleName = '') {
   }
 
   if (
-    (view === 'permissions' || view === 'superadmin') &&
+    (['permissions', 'superadmin', 'audit-log'].includes(view)) &&
     !isSuperadmin()
   ) {
     showMessage(pageMessage, 'Superadmin access required.', 'error');
@@ -351,6 +352,7 @@ function configureNavigation() {
     'hidden',
     !isSuperadmin()
   );
+  document.getElementById('audit-log-nav').classList.toggle('hidden', !isSuperadmin());
 }
 
 // ==========================================
