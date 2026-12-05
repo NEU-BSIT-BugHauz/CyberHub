@@ -12,6 +12,7 @@
   panel.innerHTML = `
     <div class="panel-heading">
       <div><h3>Sales</h3><p class="muted">Search transactions and create a new sale header.</p></div>
+      <button type="button" class="btn btn-outline" id="sale-balances-open">Balances</button>
       <button type="button" class="btn btn-primary hidden" id="sale-add">New Sale</button>
     </div>
     <div class="message" id="sale-message" role="status"></div>
@@ -170,6 +171,7 @@
       $('sale-search-form').reset();
       if (await load()) {
         message('Sale ' + data.sale.transno + ' created.', 'success');
+        document.dispatchEvent(new CustomEvent('cyberhub:sales-changed'));
         document.dispatchEvent(new CustomEvent('cyberhub:sale-details-open', { detail: data.sale }));
       }
     } catch (error) {

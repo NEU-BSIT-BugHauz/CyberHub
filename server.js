@@ -149,6 +149,8 @@ const saleDetailsRoutes = require('./routes/saleDetails');
 app.use('/api/sales/:transno/details', saleDetailsRoutes);
 const paymentsRoutes = require('./routes/payments');
 app.use('/api/sales/:transno/payments', paymentsRoutes);
+const balancesRoutes = require('./routes/balances');
+app.use('/api/sales/balances', balancesRoutes);
 app.use('/api/sales', salesRoutes);
 
 // REPORTS
