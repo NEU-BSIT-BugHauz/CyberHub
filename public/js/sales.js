@@ -19,6 +19,8 @@
     <form id="sale-search-form" class="form-grid">
       <div class="form-field"><label for="sale-search">Search sales</label>
       <input id="sale-search" type="search" maxlength="150" placeholder="Transaction, customer, employee or date"></div>
+      <div class="form-field hidden" id="sale-status-field"><label for="sale-status">Status</label>
+      <select id="sale-status"><option value="active">Active</option><option value="deleted">Deleted</option></select></div>
       <div class="form-actions"><button type="submit" class="btn btn-primary">Search</button>
       <button type="button" class="btn btn-outline" id="sale-search-reset">Reset</button></div>
     </form>
@@ -37,7 +39,7 @@
       <button type="button" class="btn btn-outline" id="sale-cancel">Cancel</button></div>
     </form>
     <div class="table-wrapper">
-      <table><thead><tr><th>Transaction No.</th><th>Sale Date</th><th>Customer</th><th>Payment Terms</th><th>Employee</th><th>Actions</th></tr></thead>
+      <table><thead><tr><th>Transaction No.</th><th>Sale Date</th><th>Customer</th><th>Payment Terms</th><th>Employee</th><th>Status</th><th>Stamp</th><th>Actions</th></tr></thead>
       <tbody id="sale-rows"></tbody></table>
     </div>
     <p id="sale-count" class="muted" aria-live="polite"></p>`;
@@ -52,11 +54,12 @@
   let editorRequest = 0;
   let customers = new Map();
   let busy = false;
+  let lifecycleBusy = false;
 
   function rowMessage(value) {
     $('sale-rows').replaceChildren();
     const cell = $('sale-rows').insertRow().insertCell();
-    cell.colSpan = 6;
+    cell.colSpan = 8;
     cell.textContent = value;
   }
 
@@ -109,10 +112,11 @@
   async function load() {
     if (!active()) return false;
     const request = ++listRequest;
+    const status = rights().can_delete ? $('sale-status').value : 'active';
     rowMessage('Loading sales...');
     $('sale-count').textContent = '';
     try {
-      const data = await apiRequest('/api/sales?' + new URLSearchParams({ search: $('sale-search').value.trim() }));
+      const data = await apiRequest('/api/sales?' + new URLSearchParams({ search: $('sale-search').value.trim(), status }));
       if (!active() || request !== listRequest) return false;
       $('sale-rows').replaceChildren();
       if (!data.sales.length) rowMessage('No sales found.');
@@ -122,16 +126,20 @@
           sale.transno, sale.salesdate,
           [sale.custno, sale.custname].filter(Boolean).join(' — '),
           sale.payterm,
-          [sale.empno, sale.employee_name].filter(Boolean).join(' — ')
+          [sale.empno, sale.employee_name].filter(Boolean).join(' — '),
+          sale.is_deleted ? 'Deleted' : 'Active', sale.stamp
         ]) row.insertCell().textContent = value || '—';
-        const action = document.createElement('button');
-        action.type = 'button';
-        action.className = 'btn btn-outline';
-        action.textContent = 'Sale Details';
-        action.addEventListener('click', () => {
+        const actions = row.insertCell();
+        const addAction = (label, handler) => {
+          const action = document.createElement('button');
+          action.type = 'button'; action.className = 'btn btn-outline'; action.textContent = label;
+          action.addEventListener('click', handler); actions.append(action, ' ');
+        };
+        if (!sale.is_deleted) addAction('Sale Details', () => {
           document.dispatchEvent(new CustomEvent('cyberhub:sale-details-open', { detail: sale }));
         });
-        row.insertCell().append(action);
+        if (rights().can_delete) addAction(sale.is_deleted ? 'Restore' : 'Delete', () => changeStatus(sale));
+        if (!actions.children.length) actions.textContent = '—';
       }
       $('sale-count').textContent = data.sales.length + ' transaction(s)';
       return true;
@@ -144,6 +152,23 @@
     }
   }
 
+  async function changeStatus(sale) {
+    if (!active() || !rights().can_delete || lifecycleBusy || busy) return;
+    const restore = !!sale.is_deleted;
+    if (!window.confirm((restore ? 'Restore' : 'Delete') + ' sale ' + sale.transno + '?' +
+        (restore ? '' : ' Active items or payments prevent deletion.'))) return;
+    lifecycleBusy = true;
+    const url = '/api/sales/' + encodeURIComponent(sale.transno) + (restore ? '/restore' : '');
+    try {
+      await apiRequest(url, { method: restore ? 'PATCH' : 'DELETE' });
+      if (!restore) document.dispatchEvent(new CustomEvent('cyberhub:sale-deleted', { detail: { transno: sale.transno } }));
+      document.dispatchEvent(new CustomEvent('cyberhub:sales-changed'));
+      if (active() && await load()) message(restore ? 'Sale restored.' : 'Sale deleted.', 'success');
+    } catch (error) {
+      if (active()) message(error.message, 'error');
+    } finally { lifecycleBusy = false; }
+  }
+  $('sale-status').addEventListener('change', () => { closeEditor(); message(''); load(); });
   $('sale-add').addEventListener('click', openEditor);
   $('sale-cancel').addEventListener('click', () => { if (!busy) closeEditor(); });
   $('sale-customer').addEventListener('change', () => {
@@ -193,6 +218,7 @@
       placeholder.classList.remove('hidden');
     }
     $('sale-add').classList.toggle('hidden', !rights().can_create);
+    $('sale-status-field').classList.toggle('hidden', !rights().can_delete);
     if (show && !visible) {
       visible = true;
       message('');

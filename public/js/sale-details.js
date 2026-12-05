@@ -17,6 +17,8 @@
       <button type="button" id="sale-detail-close" class="btn btn-outline">Close</button>
     </div>
     <div id="sale-detail-message" class="message" role="status"></div>
+    <div class="form-field hidden" id="sale-detail-status-field"><label for="sale-detail-status">Item status</label>
+      <select id="sale-detail-status"><option value="active">Active</option><option value="deleted">Deleted</option></select></div>
     <form id="sale-detail-editor" class="form-grid hidden">
       <div class="form-field"><label for="sale-detail-product">Product</label>
       <select id="sale-detail-product" required><option value="">Select product</option></select></div>
@@ -30,7 +32,7 @@
       <button type="button" id="sale-detail-cancel" class="btn btn-outline">Cancel</button></div>
     </form>
     <div class="table-wrapper"><table>
-      <thead><tr><th>Product</th><th>Unit</th><th>Quantity</th><th>Unit Price</th><th>Subtotal</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Product</th><th>Unit</th><th>Quantity</th><th>Unit Price</th><th>Subtotal</th><th>Status</th><th>Stamp</th><th>Actions</th></tr></thead>
       <tbody id="sale-detail-rows"></tbody>
     </table></div>
     <p class="muted" id="sale-detail-total" aria-live="polite"></p>`;
@@ -65,6 +67,7 @@
     generation++;
     listRequest++;
     selected = null;
+    $('sale-detail-status').value = 'active';
     document.dispatchEvent(new CustomEvent('cyberhub:sale-details-closed'));
     hideEditor();
     $('sale-detail-rows').replaceChildren();
@@ -76,7 +79,7 @@
   function rowMessage(text) {
     $('sale-detail-rows').replaceChildren();
     const cell = $('sale-detail-rows').insertRow().insertCell();
-    cell.colSpan = 6;
+    cell.colSpan = 8;
     cell.textContent = text;
   }
   function addAction(cell, text, handler) {
@@ -89,19 +92,25 @@
   }
   function render(data) {
     $('sale-detail-rows').replaceChildren();
-    if (!data.details.length) rowMessage('No products have been added.');
+    if (!data.details.length) rowMessage($('sale-detail-status').value === 'deleted' ? 'No deleted items.' : 'No products have been added.');
     for (const item of data.details) {
       const row = $('sale-detail-rows').insertRow();
       for (const value of [
         [item.prodcode, item.description].filter(Boolean).join(' — '), item.unit,
-        item.quantity, item.unitprice, item.line_total
+        item.quantity, item.unitprice, item.line_total, item.is_deleted ? 'Deleted' : 'Active', item.stamp || '—'
       ]) row.insertCell().textContent = value ?? 'Unavailable';
       const actions = row.insertCell();
-      if (rights().can_edit) addAction(actions, 'Edit', () => openEditor(item));
-      if (rights().can_delete) addAction(actions, 'Delete', () => remove(item));
+      if (item.is_deleted) {
+        if (rights().can_delete) addAction(actions, 'Restore', () => changeStatus(item, true));
+      } else {
+        if (rights().can_edit) addAction(actions, 'Edit', () => openEditor(item));
+        if (rights().can_delete) addAction(actions, 'Delete', () => changeStatus(item, false));
+      }
       if (!actions.children.length) actions.textContent = '—';
     }
-    $('sale-detail-total').textContent = data.total_amount == null
+    $('sale-detail-total').textContent = $('sale-detail-status').value === 'deleted'
+      ? 'Deleted items are excluded from the transaction total.'
+      : data.total_amount == null
       ? 'Transaction total unavailable: one or more items have a missing price or quantity.'
       : 'Transaction total: ' + data.total_amount;
   }
@@ -113,11 +122,12 @@
     $('sale-detail-add').disabled = true;
     $('sale-detail-payments').disabled = true;
     try {
-      const data = await apiRequest(endpoint());
+      const status = rights().can_delete ? $('sale-detail-status').value : 'active';
+      const data = await apiRequest(endpoint() + '?' + new URLSearchParams({ status }));
       if (!selected || !active() || request !== listRequest) return false;
       render(data);
-      $('sale-detail-add').disabled = false;
-      $('sale-detail-payments').disabled = false;
+      $('sale-detail-add').disabled = status === 'deleted';
+      $('sale-detail-payments').disabled = status === 'deleted';
       return true;
     } catch (error) {
       if (!selected || !active() || request !== listRequest) return false;
@@ -133,6 +143,7 @@
     selected = sale;
     $('sale-details-heading').textContent = [sale.transno, sale.salesdate, sale.custname || sale.custno].filter(Boolean).join(' — ');
     $('sale-detail-add').classList.toggle('hidden', !rights().can_create);
+    $('sale-detail-status-field').classList.toggle('hidden', !rights().can_delete);
     panel.classList.remove('hidden');
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     await load();
@@ -163,7 +174,7 @@
     }
   }
   async function openEditor(item = null) {
-    if (!selected || !active() || busy || !(item ? rights().can_edit : rights().can_create)) return;
+    if (!selected || !active() || busy || $('sale-detail-status').value === 'deleted' || !(item ? rights().can_edit : rights().can_create)) return;
     hideEditor();
     const request = editorGeneration;
     editing = item;
@@ -194,6 +205,7 @@
     }
   }
 
+  $('sale-detail-status').addEventListener('change', () => { hideEditor(); message(''); load(); });
   $('sale-detail-product').addEventListener('change', preview);
   $('sale-detail-quantity').addEventListener('input', preview);
   $('sale-detail-add').addEventListener('click', () => openEditor());
@@ -235,23 +247,24 @@
       if (current === generation && selected && active() && !$('sale-detail-editor').classList.contains('hidden')) preview();
     }
   });
-  async function remove(item) {
+  async function changeStatus(item, restore) {
     if (!selected || !active() || !rights().can_delete || busy ||
-        !window.confirm('Remove ' + item.prodcode + ' from this sale?')) return;
+        !window.confirm((restore ? 'Restore ' : 'Remove ') + item.prodcode + (restore ? ' to this sale?' : ' from this sale?'))) return;
     const current = generation;
     const transno = selected.transno;
     busy = true;
     try {
-      await apiRequest(endpoint() + '/' + encodeURIComponent(item.prodcode), { method: 'DELETE' });
+      await apiRequest(endpoint() + '/' + encodeURIComponent(item.prodcode) + (restore ? '/restore' : ''), { method: restore ? 'PATCH' : 'DELETE' });
       if (current === generation && selected && active()) {
         hideEditor();
-        if (await load()) message('Item removed.', 'success');
+        if (await load()) message(restore ? 'Item restored.' : 'Item removed.', 'success');
       }
       document.dispatchEvent(new CustomEvent('cyberhub:sale-details-changed', { detail: { transno } }));
     } catch (error) {
       if (current === generation && selected && active()) message(error.message, 'error');
     } finally { busy = false; }
   }
+  document.addEventListener('cyberhub:sale-deleted', event => { if (selected?.transno === event.detail?.transno) close(); });
   document.addEventListener('cyberhub:sale-details-open', event => open(event.detail));
   const observer = new MutationObserver(() => { if (selected && !active()) close(); });
   observer.observe(view, { attributes: true, attributeFilter: ['class'] });
