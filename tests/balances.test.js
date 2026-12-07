@@ -1,3 +1,8 @@
+const fs = require('fs');
+const path = require('path');
+const migration = name => fs.readFileSync(path.join(__dirname, '../db/migrations', name), 'utf8');
+const totalsView = migration('033_sales_totals_and_line_amounts.sql');
+const balanceView = migration('034_sales_payment_balance_view.sql');
 const request = require('supertest');
 const express = require('express');
 jest.mock('../config/db', () => ({ pool: { query: jest.fn() } }));
@@ -33,11 +38,12 @@ test.each(['transactions', 'customers'])('permits a Sales viewer without Custome
   expect(res.headers['cache-control']).toBe('no-store');
   expect(res.body).toMatchObject({ group, rows: [{ balance: '75.00' }] });
   const [sql] = pool.query.mock.calls.at(-1);
-  expect(sql).toContain('WHERE s.is_deleted = FALSE');
-  expect(sql).toContain('WHERE d.is_deleted = FALSE GROUP BY d.transno');
-  expect(sql).toContain('WHERE p.is_deleted = FALSE GROUP BY p.transno');
-  expect(sql).toContain('ROUND(SUM(ROUND(d.quantity * d.unitprice, 2)), 2)');
-  expect(sql).toContain('ROUND(total_amount - total_paid, 2)');
+  expect(sql).toContain('FROM public.vw_sales_payment_balance');
+  expect(totalsView).toContain('WHERE NOT s.is_deleted');
+  expect(totalsView).toContain('WHERE NOT d.is_deleted');
+  expect(balanceView).toContain('FROM public.payment WHERE NOT is_deleted GROUP BY transno');
+  expect(totalsView).toContain('ROUND(d.quantity * d.unitprice, 2)');
+  expect(balanceView).toContain('ROUND(total_amount-total_paid,2)');
   expect(sql).not.toMatch(/JOIN pricehist|password|salary/);
 });
 test('preserves unavailable amounts and signed credits from the database', async () => {
@@ -47,9 +53,9 @@ test('preserves unavailable amounts and signed credits from the database', async
   pool.query.mockResolvedValueOnce({ rows });
   expect((await signed('transactions')).body.rows).toEqual(rows);
   const [sql, params] = pool.query.mock.calls.at(-1);
-  expect(sql).toContain('d.unitprice IS NULL');
-  expect(sql).toContain('p.amount IS NULL');
-  expect(sql).toContain("THEN 'unavailable'");
+  expect(totalsView).toContain('CASE WHEN d.quantity >= 0 AND d.unitprice > 0');
+  expect(balanceView).toContain('amount IS NULL');
+  expect(balanceView).toContain("THEN 'unavailable'");
   expect(params).toEqual(['', 'all', '']);
 });
 test.each(['all', 'unbilled', 'unpaid', 'partial', 'paid', 'overpaid', 'unavailable'])('binds status %s and exact customer drilldown', async status => {

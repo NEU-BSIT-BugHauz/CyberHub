@@ -1,3 +1,6 @@
+const fs = require('fs');
+const path = require('path');
+const totalsView = fs.readFileSync(path.join(__dirname, '../db/migrations/033_sales_totals_and_line_amounts.sql'), 'utf8');
 const request = require('supertest');
 const express = require('express');
 jest.mock('../config/db', () => ({ pool: { query: jest.fn() } }));
@@ -39,8 +42,9 @@ test.each(names)('returns ranked %s with active, priced sale totals and default 
   expect(res.body.filters).toMatchObject({from:null,to:null,limit:10});
   const [sql,params]=pool.query.mock.calls.at(-1);
   expect(sql).toContain('is_deleted = FALSE AND salesdate IS NOT NULL');
-  expect(sql).toContain('d.is_deleted = FALSE');
-  expect(sql).toContain('ROUND(d.quantity * d.unitprice, 2)');
+  expect(sql).toContain('JOIN public.vw_sales_totals');
+  expect(totalsView).toContain('WHERE NOT d.is_deleted');
+  expect(totalsView).toContain('ROUND(d.quantity * d.unitprice, 2)');
   expect(sql).toContain('item_count > 0 AND total_amount > 0');
   expect(sql).not.toMatch(/FROM pricehist|JOIN pricehist|FROM payment|JOIN payment/);
   expect(params.slice(0,4)).toEqual(['',null,null,10]);
@@ -91,6 +95,7 @@ test.each(['quantity','amount'])('product ranking supports %s',async rank_by=>{
   const [sql,params]=pool.query.mock.calls.at(-1);
   expect(sql).toContain("CASE WHEN $5 = 'quantity' THEN quantity_sold ELSE total_amount END DESC");
   expect(sql).toContain('SUM(d.quantity)');
+  expect(sql).toContain('JOIN public.vw_sales_line_amounts');
   expect(sql).toContain('GROUP BY d.prodcode, p.description, p.unit');
   expect(params[4]).toBe(rank_by);
 });

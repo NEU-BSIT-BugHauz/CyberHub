@@ -5,7 +5,7 @@ BEGIN;
 
 -- 1. Current effective job and department for all non-deleted employees
 --    (includes active and separated employees, and employees without jobhistory yet)
-CREATE OR REPLACE VIEW vw_employee_current_assignment AS
+CREATE OR REPLACE VIEW vw_employee_current_assignment WITH (security_invoker=true) AS
 SELECT
     e.empno,
     e.firstname,
@@ -45,9 +45,10 @@ LEFT JOIN department d
 WHERE e.is_deleted = FALSE;
 
 -- 2. Active-only employees with their current job and department
-CREATE OR REPLACE VIEW vw_active_employee_current_assignment AS
+CREATE OR REPLACE VIEW vw_active_employee_current_assignment WITH (security_invoker=true) AS
 SELECT *
 FROM vw_employee_current_assignment
 WHERE employment_status = 'active';
 
+REVOKE ALL ON public.vw_employee_current_assignment, public.vw_active_employee_current_assignment FROM PUBLIC, anon, authenticated;
 COMMIT;
