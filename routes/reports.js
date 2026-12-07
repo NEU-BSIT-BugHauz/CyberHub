@@ -8,21 +8,12 @@ const { validateRankingFilters, getSalesRanking } = require('../services/salesRe
 const router = express.Router();
 const requireView = requireModulePermission('Reports', 'can_view');
 
-const EMPLOYEE_QUERY = `SELECT e.empno, e.firstname, e.lastname, e.gender,
+const EMPLOYEE_QUERY = view => `SELECT e.empno, e.firstname, e.lastname, e.gender,
     to_char(e.hiredate, 'YYYY-MM-DD') AS hiredate,
     to_char(e.sepdate, 'YYYY-MM-DD') AS sepdate,
-    CASE WHEN e.sepdate IS NULL THEN 'active' ELSE 'separated' END AS status,
-    assignment.jobcode, j.jobdesc, assignment.deptcode, d.deptname
-  FROM employee e
-  LEFT JOIN LATERAL (
-    SELECT h.jobcode, h.deptcode FROM jobhistory h
-    WHERE h.empno = e.empno
-      AND h.effdate <= LEAST(CURRENT_DATE, COALESCE(e.sepdate, CURRENT_DATE))
-    ORDER BY h.effdate DESC, h.jobcode DESC LIMIT 1
-  ) assignment ON TRUE
-  LEFT JOIN job j ON j.jobcode = assignment.jobcode
-  LEFT JOIN department d ON d.deptcode = assignment.deptcode
-  WHERE e.is_deleted = FALSE`;
+    e.employment_status AS status, e.jobcode, e.jobdesc, e.deptcode, e.deptname
+  FROM public.${view} e
+  WHERE TRUE`;
 const EMPLOYEE_SEARCH = `AND ($1 = '' OR e.empno ILIKE '%' || $1 || '%'
     OR CONCAT_WS(' ', e.firstname, e.lastname) ILIKE '%' || $1 || '%'
     OR CONCAT_WS(' ', e.lastname, e.firstname) ILIKE '%' || $1 || '%')`;
@@ -32,26 +23,19 @@ const REPORTS = Object.freeze({
   'product-master-list': {
     title: 'Product Master List',
     query: `SELECT p.prodcode, p.description, p.unit,
-        price.unitprice::text AS current_price,
-        to_char(price.effdate, 'YYYY-MM-DD') AS price_effdate
-      FROM product p
-      LEFT JOIN LATERAL (
-        SELECT ph.unitprice, ph.effdate FROM pricehist ph
-        WHERE ph.prodcode = p.prodcode AND ph.is_deleted = FALSE
-          AND ph.effdate <= (NOW() AT TIME ZONE 'Asia/Manila')::date
-        ORDER BY ph.effdate DESC LIMIT 1
-      ) price ON TRUE
-      WHERE p.is_deleted = FALSE
-        AND ($1 = '' OR p.prodcode ILIKE '%' || $1 || '%' OR p.description ILIKE '%' || $1 || '%')
+        p.current_price::text AS current_price,
+        to_char(p.price_effdate, 'YYYY-MM-DD') AS price_effdate
+      FROM public.vw_report_product_master_list p
+      WHERE ($1 = '' OR p.prodcode ILIKE '%' || $1 || '%' OR p.description ILIKE '%' || $1 || '%')
       ORDER BY p.prodcode`
   },
   'active-employees': {
     title: 'Active Employees',
-    query: `${EMPLOYEE_QUERY} AND e.sepdate IS NULL ${EMPLOYEE_SEARCH} ${EMPLOYEE_ORDER}`
+    query: `${EMPLOYEE_QUERY('vw_report_active_employees')} ${EMPLOYEE_SEARCH} ${EMPLOYEE_ORDER}`
   },
   'all-employees': {
     title: 'All Employees',
-    query: `${EMPLOYEE_QUERY} ${EMPLOYEE_SEARCH} ${EMPLOYEE_ORDER}`
+    query: `${EMPLOYEE_QUERY('vw_report_all_employees')} ${EMPLOYEE_SEARCH} ${EMPLOYEE_ORDER}`
   },
   'top-customers': { title: 'Top Customers', ranked: true },
   'top-products': { title: 'Top Products', ranked: true },
@@ -60,15 +44,12 @@ const REPORTS = Object.freeze({
     title: 'Employee Job History',
     sensitive: true,
     query: `SELECT e.empno, e.firstname, e.lastname,
-        h.jobcode, j.jobdesc, h.deptcode, d.deptname,
-        to_char(h.effdate, 'YYYY-MM-DD') AS effdate, h.salary::text AS salary
-      FROM jobhistory h
-      JOIN employee e ON e.empno = h.empno
-      LEFT JOIN job j ON j.jobcode = h.jobcode
-      LEFT JOIN department d ON d.deptcode = h.deptcode
-      WHERE e.is_deleted = FALSE
+        e.jobcode, e.jobdesc, e.deptcode, e.deptname,
+        to_char(e.effdate, 'YYYY-MM-DD') AS effdate, e.salary::text AS salary
+      FROM public.vw_report_employee_job_history e
+      WHERE TRUE
         ${EMPLOYEE_SEARCH}
-      ORDER BY e.lastname NULLS LAST, e.firstname NULLS LAST, e.empno, h.effdate DESC, h.jobcode`
+      ORDER BY e.lastname NULLS LAST, e.firstname NULLS LAST, e.empno, e.effdate DESC, e.jobcode`
   }
 });
 

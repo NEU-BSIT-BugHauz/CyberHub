@@ -65,6 +65,7 @@ RETURNS TABLE (
     record_count BIGINT
 )
 LANGUAGE plpgsql
+SET search_path = public, pg_catalog
 STABLE
 AS $fn$
 DECLARE
@@ -106,6 +107,7 @@ RETURNS TABLE (
     record_count BIGINT
 )
 LANGUAGE plpgsql
+SET search_path = public, pg_catalog
 STABLE
 AS $fn$
 DECLARE
@@ -134,6 +136,7 @@ RETURNS TABLE (
     record_count BIGINT
 )
 LANGUAGE plpgsql
+SET search_path = public, pg_catalog
 STABLE
 AS $fn$
 DECLARE
@@ -162,6 +165,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION prevent_employee_delete_with_children()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = public, pg_catalog
 AS $fn$
 DECLARE
     v_child RECORD;
@@ -190,4 +194,7 @@ CREATE TRIGGER trg_prevent_employee_delete_with_children
     FOR EACH ROW
     EXECUTE FUNCTION prevent_employee_delete_with_children();
 
+REVOKE ALL ON FUNCTION public.check_employee_child_records(VARCHAR, BOOLEAN),
+public.check_department_child_records(VARCHAR), public.check_job_child_records(VARCHAR),
+public.prevent_employee_delete_with_children() FROM PUBLIC, anon, authenticated;
 COMMIT;

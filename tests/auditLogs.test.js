@@ -33,6 +33,7 @@ test('paginates metadata newest first without returning snapshots, no caching',a
   expect(res.body).toMatchObject({page:1,limit:25,has_more:true});expect(res.body.logs).toHaveLength(25);
   const [sql,args]=pool.query.mock.calls.at(-1);
   expect(sql).toContain('ORDER BY a.changed_at DESC NULLS LAST, a.id DESC');
+  expect(sql).toContain('FROM public.fn_query_audit_logs');
   expect(sql).not.toContain('AS old_data');expect(sql).not.toContain('AS new_data');
   expect(args.slice(1)).toEqual(['','',[],null,null,26,0]);
 });
@@ -50,6 +51,7 @@ test('supports original HopeDB column names and legacy add/edit/restore labels',
   auth();schema(legacy);rows([entry]);
   expect((await signed().query({action:'INSERT'})).status).toBe(200);
   const [sql,args]=pool.query.mock.calls.at(-1);
+  expect(sql).not.toContain('fn_query_audit_logs');
   expect(sql).toContain('a.audit_id::text AS id');expect(sql).toContain('a.record_key');
   expect(sql).toContain('a.action_at AS changed_at');expect(sql).toContain('a.action_by');
   expect(sql).toContain('a.old_values');expect(sql).toContain('a.new_values');expect(sql).not.toContain('a.changed_by');

@@ -50,7 +50,7 @@ CREATE INDEX IF NOT EXISTS idx_jobhistory_jobcode
     ON jobhistory (jobcode);
 
 -- 4. Update HR index health view to include HR tables
-CREATE OR REPLACE VIEW vw_hr_index_health AS
+CREATE OR REPLACE VIEW vw_hr_index_health WITH (security_invoker=true) AS
 SELECT
     s.relname AS table_name,
     s.indexrelname AS index_name,
@@ -73,4 +73,5 @@ ANALYZE department;
 ANALYZE job;
 ANALYZE jobhistory;
 
+REVOKE ALL ON public.vw_hr_index_health FROM PUBLIC, anon, authenticated;
 COMMIT;

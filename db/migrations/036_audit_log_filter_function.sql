@@ -1,42 +1,24 @@
--- S4-DBA-04: Audit log query with optional filters and supporting indexes
-
+-- S4-DBA-04: use the actual audit schema; no sensitive snapshots exposed publicly.
 CREATE INDEX IF NOT EXISTS idx_audit_logs_filters
-  ON audit_logs (created_at DESC, action, table_name, user_id);
+ON public.audit_log (changed_at DESC, action, table_name, changed_by);
 
-CREATE OR REPLACE FUNCTION fn_query_audit_logs(
-  p_user_id INT DEFAULT NULL,
+CREATE OR REPLACE FUNCTION public.fn_query_audit_logs(
+  p_user_id BIGINT DEFAULT NULL,
   p_action TEXT DEFAULT NULL,
   p_table_name TEXT DEFAULT NULL,
   p_from TIMESTAMPTZ DEFAULT NULL,
   p_to TIMESTAMPTZ DEFAULT NULL
 )
-RETURNS TABLE (
-  audit_id BIGINT,
-  created_at TIMESTAMPTZ,
-  user_id INT,
-  action TEXT,
-  table_name TEXT,
-  record_id TEXT,
-  old_values JSONB,
-  new_values JSONB
-)
-LANGUAGE sql
-STABLE
+RETURNS SETOF public.audit_log
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT
-    al.id AS audit_id,
-    al.created_at,
-    al.user_id,
-    al.action,
-    al.table_name,
-    al.record_id,
-    al.old_values,
-    al.new_values
-  FROM audit_logs al
-  WHERE (p_user_id IS NULL OR al.user_id = p_user_id)
-    AND (p_action IS NULL OR al.action = p_action)
-    AND (p_table_name IS NULL OR al.table_name = p_table_name)
-    AND (p_from IS NULL OR al.created_at >= p_from)
-    AND (p_to IS NULL OR al.created_at <= p_to)
-  ORDER BY al.created_at DESC;
+ SELECT a.* FROM public.audit_log a
+ WHERE (p_user_id IS NULL OR a.changed_by = p_user_id)
+   AND (p_action IS NULL OR a.action = p_action)
+   AND (p_table_name IS NULL OR a.table_name = p_table_name)
+   AND (p_from IS NULL OR a.changed_at >= p_from)
+   AND (p_to IS NULL OR a.changed_at < p_to)
+ ORDER BY a.changed_at DESC, a.id DESC
 $$;
+REVOKE ALL ON FUNCTION public.fn_query_audit_logs(BIGINT,TEXT,TEXT,TIMESTAMPTZ,TIMESTAMPTZ)
+FROM PUBLIC, anon, authenticated;

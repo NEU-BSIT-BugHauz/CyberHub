@@ -1,41 +1,12 @@
 'use strict';
 
-// Aggregate details and receipts independently: joining both raw tables would
-// multiply amounts for transactions with multiple items and multiple payments.
-// Match getSaleFinancials' per-line rounding and incomplete-data rules.
-const TRANSACTION_TOTALS = `WITH active_sales AS (
-  SELECT s.transno, s.salesdate, s.custno, c.custname
-  FROM sales s LEFT JOIN customer c ON c.custno = s.custno
-  WHERE s.is_deleted = FALSE
-), line_totals AS (
-  SELECT d.transno, COUNT(*)::int AS item_count,
-    CASE WHEN COUNT(*) FILTER (WHERE d.quantity IS NULL OR d.quantity < 0
-      OR d.unitprice IS NULL OR d.unitprice <= 0) > 0 THEN NULL
-      ELSE ROUND(SUM(ROUND(d.quantity * d.unitprice, 2)), 2) END AS total_amount
-  FROM salesdetail d JOIN active_sales s ON s.transno = d.transno
-  WHERE d.is_deleted = FALSE GROUP BY d.transno
-), payment_totals AS (
-  SELECT p.transno, COUNT(*)::int AS payment_count,
-    CASE WHEN COUNT(*) FILTER (WHERE p.amount IS NULL OR p.amount <= 0) > 0
-      THEN NULL ELSE ROUND(SUM(p.amount), 2) END AS total_paid
-  FROM payment p JOIN active_sales s ON s.transno = p.transno
-  WHERE p.is_deleted = FALSE GROUP BY p.transno
-), totals AS (
-  SELECT s.*, COALESCE(d.item_count, 0) AS item_count,
-    COALESCE(p.payment_count, 0) AS payment_count,
-    CASE WHEN d.transno IS NULL THEN 0.00 ELSE d.total_amount END AS total_amount,
-    CASE WHEN p.transno IS NULL THEN 0.00 ELSE p.total_paid END AS total_paid
-  FROM active_sales s LEFT JOIN line_totals d ON d.transno = s.transno
-  LEFT JOIN payment_totals p ON p.transno = s.transno
-), balances AS (
-  SELECT t.*, ROUND(total_amount - total_paid, 2) AS balance,
-    CASE WHEN total_amount IS NULL OR total_paid IS NULL THEN 'unavailable'
-      WHEN total_paid > total_amount THEN 'overpaid'
-      WHEN total_amount = 0 THEN 'unbilled'
-      WHEN total_paid = 0 THEN 'unpaid'
-      WHEN total_paid = total_amount THEN 'paid'
-      ELSE 'partial' END AS status
-  FROM totals t
+// The DBA view aggregates lines and payments independently and preserves
+// incomplete-data status. Keep API field names stable.
+const TRANSACTION_TOTALS = `WITH balances AS (
+  SELECT transno, salesdate, custno, custname, line_count AS item_count,
+    payment_count, total_amount, total_paid, balance_due AS balance,
+    payment_status AS status
+  FROM public.vw_sales_payment_balance
 )`;
 
 const statuses = ['all', 'unbilled', 'unpaid', 'partial', 'paid', 'overpaid', 'unavailable'];

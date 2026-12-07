@@ -1,3 +1,8 @@
+const fs = require('fs');
+const path = require('path');
+const migration = name => fs.readFileSync(path.join(__dirname, '../db/migrations', name), 'utf8');
+const assignmentView = migration('028_hr_employee_current_assignment_views.sql');
+const reportViews = migration('035_hr_report_views.sql');
 const request = require('supertest');
 const express = require('express');
 jest.mock('../config/db', () => ({ pool: { query: jest.fn() } }));
@@ -42,11 +47,12 @@ test('returns the product master list with current prices and unpriced products'
   expect(new Date(response.body.generated_at).toISOString()).toBe(response.body.generated_at);
   expect(response.headers['cache-control']).toBe('no-store');
   const [sql,params]=pool.query.mock.calls.at(-1);
-  expect(sql).toContain('LEFT JOIN LATERAL');
-  expect(sql).toContain('ph.is_deleted = FALSE');
-  expect(sql).toContain("ph.effdate <= (NOW() AT TIME ZONE 'Asia/Manila')::date");
-  expect(sql).toContain('WHERE p.is_deleted = FALSE');
-  expect(sql).toContain('ORDER BY ph.effdate DESC LIMIT 1');
+  expect(sql).toContain('FROM public.vw_report_product_master_list');
+  expect(reportViews).toContain('LEFT JOIN LATERAL');
+  expect(reportViews).toContain('NOT ph.is_deleted');
+  expect(reportViews).toContain("ph.effdate <= (NOW() AT TIME ZONE 'Asia/Manila')::date");
+  expect(reportViews).toContain('WHERE NOT p.is_deleted');
+  expect(reportViews).toContain('ORDER BY ph.effdate DESC LIMIT 1');
   expect(params).toEqual(['']);
 });
 test.each(['active-employees','all-employees'])('returns %s with current/last assignment but not salary or history', async name => {
@@ -57,13 +63,14 @@ test.each(['active-employees','all-employees'])('returns %s with current/last as
   expect(response.status).toBe(200);
   expect(response.body.rows).toEqual(rows);
   const query=pool.query.mock.calls.at(-1)[0];
-  expect(query).toContain('WHERE e.is_deleted = FALSE');
-  expect(query).toContain('LEFT JOIN LATERAL');
-  expect(query).toContain('h.effdate <= LEAST(CURRENT_DATE, COALESCE(e.sepdate, CURRENT_DATE))');
-  expect(query).toContain('LIMIT 1');
+  expect(reportViews).toContain('WHERE e.is_deleted = FALSE');
+  expect(assignmentView).toContain('LEFT JOIN LATERAL');
+  expect(assignmentView).toContain('h.effdate <= LEAST(CURRENT_DATE, COALESCE(e.sepdate, CURRENT_DATE))');
+  expect(assignmentView).toContain('LIMIT 1');
   expect(query).not.toMatch(/\bsalary\b|SELECT \*/i);
-  if(name==='active-employees') expect(query).toContain('WHERE e.is_deleted = FALSE AND e.sepdate IS NULL');
-  else expect(query).not.toContain('WHERE e.is_deleted = FALSE AND e.sepdate IS NULL');
+  if(name==='active-employees') expect(query).toContain('FROM public.vw_report_active_employees');
+  else expect(query).toContain('FROM public.vw_report_all_employees');
+  expect(reportViews).toContain('WHERE sepdate IS NULL');
 });
 test.each([
   {extra:[]}, {extra:[{module_name:'Human Resources',can_view:true}]},
@@ -85,9 +92,10 @@ test.each(['admin','user'])('allows %s to run salary-bearing report with both ri
   expect(response.status).toBe(200);
   expect(response.body.rows).toEqual(rows);
   const query=pool.query.mock.calls.at(-1)[0];
-  expect(query).toContain('h.salary::text AS salary');
-  expect(query).toContain('WHERE e.is_deleted = FALSE');
-  expect(query).toContain('h.effdate DESC');
+  expect(query).toContain('e.salary::text AS salary');
+  expect(query).toContain('FROM public.vw_report_employee_job_history');
+  expect(reportViews).toContain('WHERE e.is_deleted = FALSE');
+  expect(query).toContain('e.effdate DESC');
   expect(response.headers['cache-control']).toBe('no-store');
 });
 test('superadmin can run history without assigned rights', async () => {

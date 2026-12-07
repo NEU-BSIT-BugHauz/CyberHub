@@ -94,6 +94,7 @@ async function auditSource(client) {
     a.action, ${changedBy}::text AS changed_by, ${actor} AS actor_name,
     ${databaseUser} AS db_user, ${timestamp} AS changed_at, ${event} AS event`;
   return { id, recordId, before, after, timestamp, changedBy, actor, databaseUser, metadata,
+    modern: !legacy && columns.has('changed_at') && columns.has('changed_by'),
     from: `FROM public.audit_log a LEFT JOIN users u ON u.id = ${changedBy}` };
 }
 
@@ -101,9 +102,17 @@ async function listAuditLogs(client, filters) {
   const { search, table, action, from, to, page, limit } = filters;
   const source = await auditSource(client);
   const actions = action === 'INSERT' ? ['INSERT', 'ADD'] : action === 'UPDATE' ? ['UPDATE', 'EDIT', 'RESTORE'] : action === 'DELETE' ? ['DELETE'] : [];
+  // Keep legacy action aliases and redaction, while using the DBA's filter
+  // function for the modern audit schema.
+  const listSource = source.modern
+    ? `FROM public.fn_query_audit_logs(NULL::bigint, NULL::text, NULLIF($3::text, ''),
+        $5::date::timestamp AT TIME ZONE 'Asia/Manila',
+        ($6::date + 1)::timestamp AT TIME ZONE 'Asia/Manila') a
+        LEFT JOIN users u ON u.id = a.changed_by`
+    : source.from;
   const result = await client.query(
     `SELECT ${source.metadata}
-     ${source.from}
+     ${listSource}
      WHERE ($2 = '' OR a.table_name ILIKE '%' || $2 || '%'
        OR (${source.recordId}) ILIKE '%' || $2 || '%'
        OR ${source.id}::text = $2 OR ${source.changedBy}::text = $2 OR ${source.actor} ILIKE '%' || $2 || '%'

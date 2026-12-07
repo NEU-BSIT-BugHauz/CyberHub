@@ -11,14 +11,9 @@ const RANKING_BASE = `WITH dated_sales AS (
     AND ($3::date IS NULL OR salesdate <= $3::date)
 ), sale_totals AS (
   SELECT s.transno, s.salesdate, s.custno, s.empno,
-    COUNT(d.prodcode)::int AS item_count,
-    CASE WHEN COUNT(d.prodcode) FILTER (WHERE d.quantity IS NULL OR d.quantity < 0
-      OR d.unitprice IS NULL OR d.unitprice <= 0) > 0 THEN NULL
-      ELSE ROUND(COALESCE(SUM(ROUND(d.quantity * d.unitprice, 2)), 0), 2)
-    END AS total_amount
+    v.line_count AS item_count, v.total_amount
   FROM dated_sales s
-  LEFT JOIN salesdetail d ON d.transno = s.transno AND d.is_deleted = FALSE
-  GROUP BY s.transno, s.salesdate, s.custno, s.empno
+  JOIN public.vw_sales_totals v ON v.transno = s.transno
 ), eligible_sales AS (
   SELECT * FROM sale_totals WHERE item_count > 0 AND total_amount > 0
 )`;
@@ -37,9 +32,9 @@ const CUSTOMERS = `, ranked AS (
 const PRODUCTS = `, product_totals AS (
   SELECT d.prodcode, p.description, p.unit, SUM(d.quantity) AS quantity_sold,
     COUNT(DISTINCT s.transno)::int AS transaction_count,
-    ROUND(SUM(ROUND(d.quantity * d.unitprice, 2)), 2) AS total_amount
+    ROUND(SUM(d.line_amount), 2) AS total_amount
   FROM eligible_sales s
-  JOIN salesdetail d ON d.transno = s.transno AND d.is_deleted = FALSE
+  JOIN public.vw_sales_line_amounts d ON d.transno = s.transno
   LEFT JOIN product p ON p.prodcode = d.prodcode
   WHERE ($1 = '' OR d.prodcode ILIKE '%' || $1 || '%' OR p.description ILIKE '%' || $1 || '%')
   GROUP BY d.prodcode, p.description, p.unit
