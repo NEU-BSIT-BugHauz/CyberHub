@@ -38,3 +38,13 @@ Scope: Per-right permission enforcement (`can\_view`, `can\_create`, `can\_edit`
 
 \- \*\*TC-PRM-ROL-06 (Admin / Superadmin \& Permission Matrix Enforcement):\*\* Non-permitted roles and unauthorized permission updates (`can\_view`, `can\_create`, `can\_edit`, `can\_delete` or restricted `superadmin` actions) are blocked cleanly.
 
+## Live Execution Notes (`S1-TST-04` — Sprint 1 / Week 2)
+
+- **Target Environment:** `https://cyberhub-team.vercel.app` (Chrome DevTools: Console & Network)
+- **Related Issue:** `/favicon.ico` `404` logged as a separate GitHub Issue (`Failed to load resource: the server responded with a status of 404 ()`)
+- **Verified Results:**
+  - **Superadmin (`Danreih Laraza`):** All sidebar sections (`Workspace`, `Modules`, `Administration`) and module items load with zero console errors; `PUT /api/permissions/3` returns HTTP `200` on permission updates; `POST /api/users` returns `409 Conflict` for duplicate employee/email (`EMP08` / `qa-user@cyberhub.local`) and `404 Not Found` for non-existent/ineligible employee (`EMP14`).
+  - **Partial `TC-PRM-PRD-01` & `TC-PRM-ROL-06` (`User` — `Paul George` / `qa-user@cyberhub.local`):**
+    - With `0` modules assigned, `MODULES` and `ADMINISTRATION` remain hidden on the dashboard while `GET /api/users` returns HTTP `403 (Forbidden)` in Chrome DevTools Console.
+    - With `Product` (`can_view` / `VIEW`) enabled only (`CREATE`, `EDIT`, `DELETE` and other modules off), `Product` appears under `MODULES`, the **Module Access** card displays `View: Allowed` and `Create / Edit / Delete: Not allowed`, and unauthorized create/edit/delete action buttons are hidden on **Product Records** (leaving `Price History` and search/reset controls).
+- **Pending / Remaining Checks:** Dedicated `Admin` role login/API boundary test, `Product` write/delete (`can_create`, `can_edit`, `can_delete`) tests, and `Customer` (`TC-PRM-CUS-01` through `TC-PRM-CUS-04`) tests.
