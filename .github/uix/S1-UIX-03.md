@@ -4,7 +4,7 @@
 - **Task Name:** Wireframes: main page, User Management list and Rights dialog[cite: 5]
 - **Sprint / Week:** `Sprint 1` | `Week 1` | `4 pts`[cite: 5]
 - **Assignee:** UI/UX Designer[cite: 5]
-- **Figma File Link:** [Paste Figma Link Here]
+- **Figma File Link:** [https://www.figma.com/design/lh4I5nrLXfW2fF3RrMstXH/Custom-Login-page-and-Signup-page-UI--Community-?node-id=0-1&p=f&t=qeRECav5SLzn50bw-0]
 - **Last Updated:** 2026-11-24
 
 ---

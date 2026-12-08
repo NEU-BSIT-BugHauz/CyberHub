@@ -4,7 +4,7 @@
 - **Task Name:** Usability review of built screens and fix list
 - **Sprint / Week:** `Sprint 1` | `Week 2` | `2 pts`
 - **Assignee:** UI/UX Designer
-- **Figma File Link:** []
+- **Figma File Link:** [https://www.figma.com/design/lh4I5nrLXfW2fF3RrMstXH/Custom-Login-page-and-Signup-page-UI--Community-?node-id=0-1&p=f&t=ztd6yLb4LWMliEFH-0]
 - **Last Updated:** 2026-12-06
 
 ---
