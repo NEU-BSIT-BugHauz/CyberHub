@@ -30,3 +30,14 @@ Scope: Regression verification of Sprint 1 functionality—registration, login/l
 
 \- \*\*TC-REG-S1-06 (Baseline Security \& Jest Smoke Suite):\*\* Payloads/credentials stay safe and `npm test` runs the Jest smoke suite cleanly without errors.
 
+
+## Sprint 2 Regression Execution (S2-TST-05 — Sprint 2 / Week 4)
+
+- **Target Environment:** https://cyberhub-team.vercel.app
+- **Role:** Tester (QA)
+
+### Regression Status by Case
+- **TC-REG-S1-01 & TC-REG-S1-02 (Registration & Account State Guards):** Covered in baseline test cases; duplicate/non-existent user error responses (409 / 404 on /api/users in prior live check) noted; full multi-state re-run on latest Sprint 2 build pending fresh test pass.
+- **TC-REG-S1-03 & TC-REG-S1-04 (Login, Session & Password Flows):** Empty credential rejection (400 on /api/auth/login) verified during live smoke check; full login/logout/password reset re-run on latest Sprint 2 build pending fresh test pass.
+- **TC-REG-S1-05 & TC-REG-S1-06 (Roles, Access Boundaries & Smoke Suite):** Unauthenticated /api/users (401) and unauthorized /api/users (403) verified in live checks; re-run of 
+pm test / Jest smoke suite and latest Sprint 2 build check pending fresh execution.
