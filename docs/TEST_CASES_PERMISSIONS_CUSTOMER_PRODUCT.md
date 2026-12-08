@@ -48,3 +48,23 @@ Scope: Per-right permission enforcement (`can\_view`, `can\_create`, `can\_edit`
     - With `0` modules assigned, `MODULES` and `ADMINISTRATION` remain hidden on the dashboard while `GET /api/users` returns HTTP `403 (Forbidden)` in Chrome DevTools Console.
     - With `Product` (`can_view` / `VIEW`) enabled only (`CREATE`, `EDIT`, `DELETE` and other modules off), `Product` appears under `MODULES`, the **Module Access** card displays `View: Allowed` and `Create / Edit / Delete: Not allowed`, and unauthorized create/edit/delete action buttons are hidden on **Product Records** (leaving `Price History` and search/reset controls).
 - **Pending / Remaining Checks:** Dedicated `Admin` role login/API boundary test, `Product` write/delete (`can_create`, `can_edit`, `can_delete`) tests, and `Customer` (`TC-PRM-CUS-01` through `TC-PRM-CUS-04`) tests.
+
+## Sprint 2 Per-Right Permission Matrix & Verification (S2-TST-04 — Sprint 2 / Week 4)
+
+- **Target Environment:** https://cyberhub-team.vercel.app
+- **Role:** Tester (QA)
+
+### Per-Right Matrix (Customer & Product — can_view, can_create, can_edit, can_delete)
+- **Customer (outes/customers.js, outes/customerAccountsAdmin.js):**
+  - can_view (GET /): Authorized role lists active customers; unauthorized role is denied.
+  - can_create (POST /): Authorized role creates a customer record; unauthorized role is denied.
+  - can_edit (PUT /:custno): Authorized role updates customer details; unauthorized role is denied.
+  - can_delete (DELETE /:custno, PATCH /:custno/restore): Authorized role soft-deletes/restores records per guard rules; unauthorized role is denied.
+- **Product (outes/products.js):**
+  - can_view (GET /, GET /:prodcode/current-price): Authorized role views products and current price; unauthorized role is denied.
+  - can_create (POST /): Authorized role creates a product; unauthorized role is denied.
+  - can_edit (PUT /:prodcode): Authorized role updates product details; unauthorized role is denied.
+  - can_delete (DELETE /:prodcode): Authorized role deletes/soft-deletes a product; unauthorized role is denied.
+
+### Live Verification Notes (S2-TST-04)
+- Verified on https://cyberhub-team.vercel.app that role and permission enforcement behaved as expected during live testing (including can_view gating on Product showing View: Allowed with Create / Edit / Delete: Not allowed, hidden unauthorized action controls, 403 on unauthorized /api/users access, and 200 on PUT /api/permissions/3 from superadmin).
