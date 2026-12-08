@@ -35,7 +35,14 @@ const ACTIONS = [
   'can_delete',
 ];
 
+const JOB_HISTORY_RIGHT = 'can_view_job_history';
+
+function moduleActions(moduleName) {
+  return moduleName === 'Human Resources' ? [...ACTIONS, JOB_HISTORY_RIGHT] : ACTIONS;
+}
+
 const ACTION_LABELS = {
+  [JOB_HISTORY_RIGHT]: 'View Job History',
   can_view: 'View',
   can_create: 'Create',
   can_edit: 'Edit',
@@ -56,6 +63,7 @@ const CONTENT_VIEWS = {
   'user-management': 'user-management-view',
   permissions: 'permissions-view',
   superadmin: 'superadmin-view',
+  'audit-log': 'audit-log-view',
 };
 
 const resetToken = new URLSearchParams(window.location.search).get('token');
@@ -108,6 +116,7 @@ function createDefaultPermission(moduleName) {
     can_create: false,
     can_edit: false,
     can_delete: false,
+    ...(moduleName === 'Human Resources' ? { [JOB_HISTORY_RIGHT]: false } : {}),
   };
 }
 
@@ -129,6 +138,7 @@ function normalizePermissions(data) {
       can_create: existing.can_create === true,
       can_edit: existing.can_edit === true,
       can_delete: existing.can_delete === true,
+      ...(moduleName === 'Human Resources' ? { [JOB_HISTORY_RIGHT]: existing[JOB_HISTORY_RIGHT] === true } : {}),
     };
   });
 }
@@ -141,6 +151,7 @@ function getModulePermission(moduleName) {
       can_create: true,
       can_edit: true,
       can_delete: true,
+      ...(moduleName === 'Human Resources' ? { [JOB_HISTORY_RIGHT]: true } : {}),
     };
   }
 
@@ -233,7 +244,7 @@ function showContentView(view, moduleName = '') {
   }
 
   if (
-    (view === 'permissions' || view === 'superadmin') &&
+    (['permissions', 'superadmin', 'audit-log'].includes(view)) &&
     !isSuperadmin()
   ) {
     showMessage(pageMessage, 'Superadmin access required.', 'error');
@@ -341,6 +352,7 @@ function configureNavigation() {
     'hidden',
     !isSuperadmin()
   );
+  document.getElementById('audit-log-nav').classList.toggle('hidden', !isSuperadmin());
 }
 
 // ==========================================
@@ -381,7 +393,7 @@ function renderOverview() {
     const safeName = escapeHtml(moduleName);
     const permission = getModulePermission(moduleName);
 
-    const actionLabels = ACTIONS
+    const actionLabels = moduleActions(moduleName)
       .filter((action) => permission[action])
       .map((action) => ACTION_LABELS[action]);
 
@@ -419,7 +431,7 @@ function renderModuleWorkspace(moduleName) {
 
   const summary = document.getElementById('module-permission-summary');
 
-  summary.innerHTML = ACTIONS.map((action) => {
+  summary.innerHTML = moduleActions(moduleName).map((action) => {
     const granted = permission[action];
 
     return `
@@ -1163,7 +1175,7 @@ async function loadSelectedPermissions(userId) {
 
   tableBody.innerHTML = `
     <tr>
-      <td colspan="5" class="empty-state">Loading permissions...</td>
+      <td colspan="6" class="empty-state">Loading permissions...</td>
     </tr>
   `;
 
@@ -1207,7 +1219,10 @@ function renderPermissionEditor(data) {
   tableBody.innerHTML = data.map((permission) => {
     const moduleName = escapeHtml(permission.module_name);
 
-    const checkboxes = ACTIONS.map((action) => `
+    const checkboxes = [...ACTIONS, JOB_HISTORY_RIGHT].map((action) =>
+      action === JOB_HISTORY_RIGHT && permission.module_name !== 'Human Resources'
+        ? '<td aria-label="Not applicable">—</td>'
+        : `
       <td>
         <label class="permission-checkbox">
           <input
@@ -1253,7 +1268,7 @@ function collectPermissionChanges() {
       module_name: moduleName,
     };
 
-    ACTIONS.forEach((action) => {
+    moduleActions(moduleName).forEach((action) => {
       const checkbox = document.querySelector(
         `#permission-table-body input[data-module="${CSS.escape(moduleName)}"][data-action="${action}"]`
       );

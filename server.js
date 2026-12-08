@@ -127,6 +127,40 @@ app.use('/api/customers', customersRoutes);
 const productsRoutes = require('./routes/products');
 app.use('/api/products', productsRoutes);
 
+// HUMAN RESOURCES: DEPARTMENTS
+const departmentsRoutes = require('./routes/departments');
+app.use('/api/departments', departmentsRoutes);
+
+// HUMAN RESOURCES: JOBS
+const jobsRoutes = require('./routes/jobs');
+app.use('/api/jobs', jobsRoutes);
+
+// HUMAN RESOURCES: EMPLOYEES
+const employeesRoutes = require('./routes/employees');
+app.use('/api/employees', employeesRoutes);
+
+// HUMAN RESOURCES: JOB HISTORY
+const jobHistoryRoutes = require('./routes/jobHistory');
+app.use('/api/employees/:empno/job-history', jobHistoryRoutes);
+
+// SALES: TRANSACTION HEADERS
+const salesRoutes = require('./routes/sales');
+const saleDetailsRoutes = require('./routes/saleDetails');
+app.use('/api/sales/:transno/details', saleDetailsRoutes);
+const paymentsRoutes = require('./routes/payments');
+app.use('/api/sales/:transno/payments', paymentsRoutes);
+const balancesRoutes = require('./routes/balances');
+app.use('/api/sales/balances', balancesRoutes);
+app.use('/api/sales', salesRoutes);
+
+// REPORTS
+const reportsRoutes = require('./routes/reports');
+app.use('/api/reports', reportsRoutes);
+
+// SUPERADMIN AUDIT LOG VIEWER
+const auditLogsRoutes = require('./routes/auditLogs');
+app.use('/api/audit-logs', auditLogsRoutes);
+
 // GLOBAL ERROR HANDLER
 app.use((err, _req, res, _next) => {
   console.error(err);

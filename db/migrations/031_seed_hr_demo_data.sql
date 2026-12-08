@@ -1,0 +1,1 @@
+-- Demo seed intentionally disabled for production. See db/DBA_REVIEW_ONLY/031_seed_hr_demo_data.sql; use only in a disposable demo database.
