@@ -41,3 +41,13 @@ Scope: Regression verification of Sprint 1 functionality—registration, login/l
 - **TC-REG-S1-03 & TC-REG-S1-04 (Login, Session & Password Flows):** Empty credential rejection (400 on /api/auth/login) verified during live smoke check; full login/logout/password reset re-run on latest Sprint 2 build pending fresh test pass.
 - **TC-REG-S1-05 & TC-REG-S1-06 (Roles, Access Boundaries & Smoke Suite):** Unauthenticated /api/users (401) and unauthorized /api/users (403) verified in live checks; re-run of 
 pm test / Jest smoke suite and latest Sprint 2 build check pending fresh execution.
+## Sprint 3 Regression Execution (S3-TST-05 - Sprint 3 / Week 6)
+
+- **Target Environment:** https://cyberhub-team.vercel.app
+- **Role:** Tester (QA)
+
+### Regression Status by Case
+- **TC-REG-S1-01 & TC-REG-S1-02 (Registration & Account State Guards):** Account eligibility, duplicate detection, and blocked-account access guards remained intact on https://cyberhub-team.vercel.app during Sprint 3 user and HR testing.
+- **TC-REG-S1-03 & TC-REG-S1-04 (Login, Session & Password Flows):** Active sessions for Superadmin (Danreih Laraza) and User (Paul George / qa-user@cyberhub.local) authenticated and maintained isolated role context cleanly on https://cyberhub-team.vercel.app; full password reset token sweep pending final post-merge verification.
+- **TC-REG-S1-05 & TC-REG-S1-06 (Roles, Access Boundaries & Live Smoke Checks):** Per-right access boundaries across Dashboard, User Management, Rights & Permissions, and HR module visibility behaved consistently with Sprint 1-2 permission rules; verified live against https://cyberhub-team.vercel.app (no local test runner executed).
+- **Sprint 2 Customer, Product & Permissions Regression:** Verified Product module visibility and Rights & Permissions per-right toggles remained intact without regressions while testing Sprint 3 HR permissions on https://cyberhub-team.vercel.app.
