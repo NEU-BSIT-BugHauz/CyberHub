@@ -1,9 +1,6 @@
 \# CyberHub Sprint 1 Regression Test Cases
 
 
-
-Related Issue: #<ISSUE\_NUM>
-
 Scope: Regression verification of Sprint 1 functionality—registration, login/logout and session state, set/reset password flows, user/role management access controls, and baseline security/smoke checks (`docs/TEST\_PLAN.md`, `docs/TEST\_CASES\_AUTH.md`, `routes/auth.js`, `routes/users.js`).
 
 
