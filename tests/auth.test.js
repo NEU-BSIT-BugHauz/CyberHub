@@ -85,9 +85,9 @@ describe('CyberHub authentication API', () => {
       expect(pool.query).not.toHaveBeenCalled();
     });
 
-    test('rejects an employee who is not eligible', async () => {
+    test('rejects an existing employee who is not eligible', async () => {
       pool.query.mockResolvedValueOnce({
-        rows: [],
+        rows: [{ empno: 'E1234', sepdate: '2025-01-01', is_deleted: false }],
       });
 
       const response = await request(app)
@@ -100,6 +100,43 @@ describe('CyberHub authentication API', () => {
 
       expect(response.status).toBe(404);
       expect(pool.query).toHaveBeenCalledTimes(1);
+    });
+
+    test('rejects new employees without valid names', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      const response = await request(app).post('/api/auth/register')
+        .send({ empno: 'EMP68', email: 'new@example.com', password: 'Password123' });
+      expect(response.status).toBe(400);
+      expect(pool.query).toHaveBeenCalledTimes(1);
+    });
+
+    test('stages a new employee request as a pending regular user', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [createActiveUser({
+          empno: 'EMP68', full_name: 'Jane Doe', status: 'pending',
+        })] });
+      const response = await request(app).post('/api/auth/register')
+        .send({ empno: 'emp68', firstname: ' Jane ', lastname: 'Doe',
+          email: 'new@example.com', password: 'Password123', role: 'superadmin' });
+      expect(response.status).toBe(201);
+      expect(response.body.user.role).toBe('user');
+      expect(response.body.user.status).toBe('pending');
+      const [sql, params] = pool.query.mock.calls[1];
+      expect(sql).toContain("'user', 'pending'");
+      expect(sql).toContain('requested_empno');
+      expect(sql).not.toContain('INSERT INTO employee');
+      expect(params.slice(3)).toEqual(['EMP68', 'Jane', 'Doe']);
+      const [salt, hash] = params[2].split(':');
+      expect((await scrypt('Password123', salt, 64)).toString('hex')).toBe(hash);
+    });
+
+    test('returns conflict when a pending employee number is reserved', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [] })
+        .mockRejectedValueOnce({ code: '23505' });
+      const response = await request(app).post('/api/auth/register')
+        .send({ empno: 'EMP68', firstname: 'Jane', lastname: 'Doe',
+          email: 'new@example.com', password: 'Password123' });
+      expect(response.status).toBe(409);
     });
 
     test('registers an eligible employee with pending status', async () => {

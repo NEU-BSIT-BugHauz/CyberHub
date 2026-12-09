@@ -91,8 +91,8 @@
       <div class="section-heading">
         <h2>Create your account</h2>
         <p class="muted">
-          Register using your active employee record. An administrator
-          must approve your account before you can sign in.
+          Register with your employee number and name. An administrator
+          reviews new employee requests and approves accounts before sign-in.
         </p>
       </div>
 
@@ -109,6 +109,14 @@
           placeholder="e.g. E1234"
           required
         />
+
+        <label for="register-firstname">First name</label>
+        <input id="register-firstname" name="firstname" type="text"
+               maxlength="15" autocomplete="given-name" placeholder="First name" required />
+
+        <label for="register-lastname">Last name</label>
+        <input id="register-lastname" name="lastname" type="text"
+               maxlength="15" autocomplete="family-name" placeholder="Last name" required />
 
         <label for="register-email">Email address</label>
         <input
@@ -127,6 +135,7 @@
           name="password"
           type="password"
           minlength="8"
+          maxlength="128"
           autocomplete="new-password"
           placeholder="At least 8 characters"
           required
@@ -138,6 +147,7 @@
           name="confirmPassword"
           type="password"
           minlength="8"
+          maxlength="128"
           autocomplete="new-password"
           placeholder="Re-enter your password"
           required
@@ -151,8 +161,8 @@
       <p id="register-message" class="message" role="alert" aria-live="polite"></p>
 
       <p class="form-note">
-        Registration is available only to eligible employees. New accounts
-        start with pending status and have no module access until approved.
+        New accounts start with pending status and have no module access until approved.
+        If you do not have an HR record, one will be created only after approval.
       </p>
 
       <div class="auth-switch">

@@ -491,6 +491,8 @@ registerForm.addEventListener('submit', async (event) => {
 
   const submitButton = registerForm.querySelector('button[type="submit"]');
   const empno = document.getElementById('register-empno').value.trim();
+  const firstname = document.getElementById('register-firstname').value.trim();
+  const lastname = document.getElementById('register-lastname').value.trim();
   const email = document.getElementById('register-email').value.trim().toLowerCase();
   const password = document.getElementById('register-password').value;
   const confirmPassword = document.getElementById('register-confirm-password').value;
@@ -502,8 +504,13 @@ registerForm.addEventListener('submit', async (event) => {
     return;
   }
 
-  if (password.length < 8) {
-    showMessage(registerMessage, 'Your password must contain at least 8 characters.', 'error');
+  if (!firstname || firstname.length > 15 || !lastname || lastname.length > 15) {
+    showMessage(registerMessage, 'Enter your first and last names (1–15 characters each).', 'error');
+    return;
+  }
+
+  if (password.length < 8 || password.length > 128 || !password.trim()) {
+    showMessage(registerMessage, 'Your password must contain 8–128 characters and not be blank.', 'error');
     return;
   }
 
@@ -518,7 +525,7 @@ registerForm.addEventListener('submit', async (event) => {
   try {
     const data = await apiRequest('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ empno, email, password }),
+      body: JSON.stringify({ empno, firstname, lastname, email, password }),
     });
 
     registerForm.reset();
@@ -728,7 +735,7 @@ function renderUsers() {
       <tr>
         <td>
           <div class="employee-name">${name}</div>
-          <div class="employee-number">${empno}</div>
+          <div class="employee-number">${empno}${user.new_employee_request ? " — New employee request" : ""}</div>
         </td>
         <td>${email}</td>
         <td><span class="role-badge">${role}</span></td>
@@ -1052,7 +1059,9 @@ async function updateUserStatus(userId, status) {
     : target?.status === 'pending' ? 'approve' : 'unblock';
 
   const confirmed = window.confirm(
-    `Are you sure you want to ${action} this account?`
+    target?.new_employee_request && status === 'active'
+      ? 'Approve this request and create a new HR employee record? Verify the employee identity and number first.'
+      : `Are you sure you want to ${action} this account?`
   );
 
   if (!confirmed) return;

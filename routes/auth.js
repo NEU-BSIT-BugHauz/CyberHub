@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { promisify } = require('util');
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const { pool } = require('../config/db');
 
 const {
@@ -51,23 +52,29 @@ function sanitizeUser(user) {
   };
 }
 
-async function getEligibleEmployee(empno) {
+async function getEmployee(empno) {
   const result = await pool.query(
-    `SELECT empno, firstname, lastname
+    `SELECT empno, firstname, lastname, sepdate, is_deleted
      FROM employee
-     WHERE empno = $1
-       AND sepdate IS NULL
-       AND is_deleted = FALSE`,
+     WHERE empno = $1`,
     [empno]
   );
 
   return result.rows[0] || null;
 }
 
+const registrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many registration attempts. Please try again later.' },
+});
+
 // REGISTER
-router.post('/register', async (req, res, next) => {
+router.post('/register', registrationLimiter, async (req, res, next) => {
   try {
-    const empno = String(req.body.empno || '').trim();
+    const empno = String(req.body.empno || '').trim().toUpperCase();
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
 
@@ -83,33 +90,59 @@ router.post('/register', async (req, res, next) => {
       });
     }
 
-    if (password.length < 8) {
+    if (password.length < 8 || password.length > 128 || !password.trim()) {
       return res.status(400).json({
-        error: 'Password must be at least 8 characters.',
+        error: 'Password must be 8 to 128 characters and not blank.',
       });
     }
 
-    const employee = await getEligibleEmployee(empno);
-
-    if (!employee) {
+    const employee = await getEmployee(empno);
+    if (employee && (employee.sepdate || employee.is_deleted)) {
       return res.status(404).json({
         error: 'Employee not found or no longer eligible for registration.',
       });
     }
 
-    const fullName =
-      `${employee.firstname} ${employee.lastname}`.trim();
-
+    // Existing employees keep their authoritative HR name. New employee
+    // requests are staged on a pending user, not inserted into HR until approval.
+    const firstname = typeof req.body.firstname === 'string' ? req.body.firstname.trim() : '';
+    const lastname = typeof req.body.lastname === 'string' ? req.body.lastname.trim() : '';
+    if (!employee && (!firstname || firstname.length > 15 || !lastname || lastname.length > 15)) {
+      return res.status(400).json({
+        error: 'New employees must enter first and last names (1–15 characters each).',
+      });
+    }
+    const fullName = employee
+      ? [employee.firstname, employee.lastname].filter(Boolean).join(' ').trim()
+      : firstname + ' ' + lastname;
+    if (!fullName) {
+      return res.status(400).json({ error: 'Employee name is incomplete.' });
+    }
     const passwordHash = await hashPassword(password);
 
-    const result = await pool.query(
-      `INSERT INTO users
-        (full_name, empno, email, password_hash, role, status, must_set_password)
-       VALUES ($1, $2, $3, $4, 'user', 'pending', FALSE)
-       RETURNING id AS user_id, empno, full_name, email,
-                 role, status, must_set_password`,
-      [fullName, employee.empno, email, passwordHash]
-    );
+    const result = employee
+      ? await pool.query(
+        `INSERT INTO users
+          (full_name, empno, email, password_hash, role, status, must_set_password)
+         VALUES ($1, $2, $3, $4, 'user', 'pending', FALSE)
+         RETURNING id AS user_id, empno, full_name, email,
+                   role, status, must_set_password`,
+        [fullName, employee.empno, email, passwordHash]
+      )
+      : await pool.query(
+        `INSERT INTO users
+          (full_name, email, password_hash, role, status, must_set_password,
+           requested_empno, requested_firstname, requested_lastname)
+         VALUES ($1, $2, $3, 'user', 'pending', FALSE, $4, $5, $6)
+         RETURNING id AS user_id, requested_empno AS empno, full_name, email,
+                   role, status, must_set_password`,
+        [fullName, email, passwordHash, empno, firstname, lastname]
+      );
+    if (!result.rows[0]) {
+      return res.status(409).json({
+        error: 'This email address or employee number is already registered.',
+      });
+    }
 
     const user = result.rows[0];
 
@@ -154,10 +187,11 @@ router.post('/login', async (req, res, next) => {
           e.firstname,
           e.lastname
        FROM users u
-       JOIN employee e ON e.empno = u.empno
+       LEFT JOIN employee e ON e.empno = u.empno
        WHERE LOWER(u.email) = $1
-         AND e.sepdate IS NULL
-         AND e.is_deleted = FALSE`,
+         AND ((e.empno IS NOT NULL AND e.sepdate IS NULL AND e.is_deleted = FALSE)
+              OR (u.empno IS NULL AND u.requested_empno IS NOT NULL
+                  AND u.status IN ('pending', 'blocked')))`,
       [email]
     );
 
@@ -239,7 +273,7 @@ router.get('/pending', requireAuth, requireAdmin, async (_req, res, next) => {
     const result = await pool.query(
       `SELECT
           u.id AS user_id,
-          u.empno,
+          COALESCE(u.empno, u.requested_empno) AS empno,
           u.full_name,
           u.email,
           u.role,
