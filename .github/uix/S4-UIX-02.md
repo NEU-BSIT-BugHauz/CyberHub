@@ -18,4 +18,3 @@
 ![Customer Dashboard](./image_7f7948.png)
 ![My Orders](./image_7f79c1.png)
 ![My Profile](./image_7f79e0.png)
-```[cite: 7, 8, 12, 13]
