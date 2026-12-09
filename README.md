@@ -1,5 +1,17 @@
 # CyberHub — Database & Student Setup Guide
 
+## BUGHAWZ
+
+**Team Members**
+
+- Rolando Dala Jr.
+- Nicolai Francis Clet
+- Marc Lopez
+- Danreih Lareza
+- Elias Asne
+
+---
+
 ## Prerequisites
 * **Node.js** (v18 or higher)
 * **Git**
