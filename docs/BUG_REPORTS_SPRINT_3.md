@@ -1,0 +1,21 @@
+# CyberHub Sprint 3 Bug Reports & Fix Verification (S3-TST-06)
+
+- **Target Environment:** https://cyberhub-team.vercel.app
+- **Sprint / Week:** Sprint 3 / Week 6
+- **Role:** Tester (QA)
+
+## Summary
+No new defects were found during Sprint 3 live verification across Departments, Jobs, Employee Records, Job History, Salary Visibility, HR Per-Right Permissions, and Sprints 1-2 Regression (`S3-TST-01` through `S3-TST-05`) on https://cyberhub-team.vercel.app.
+
+## Defect Log (Sprint 3)
+| Bug ID | Module | Severity | Status | Summary |
+| :--- | :--- | :--- | :--- | :--- |
+| None | Human Resources & Permissions | N/A | Closed / No Defects | Zero functional or console/API defects observed during Sprint 3 live verification. |
+
+## Verification Notes
+- **Environment:** https://cyberhub-team.vercel.app (`Superadmin`: Danreih Laraza; `User`: Paul George / `qa-user@cyberhub.local`; Chrome DevTools: Network & Console)
+- **Verified Areas (`S3-TST-01` - `S3-TST-05`):**
+  - Department & Job CRUD, search/filter/reset, and inline editing (`123 / lux`, `WORM / Cleaning`).
+  - Employee Records, Employee Profile, inline editing, Separation Date, soft-delete confirmation, and Job History assignment creation with required Salary validation (`EMP07 — Danreih Laraza`, `1,234.00`, `Scheduled` badge).
+  - HR per-right permissions (`VIEW`, `CREATE`, `EDIT`, `DELETE`, `VIEW JOB HISTORY`), module access badge enforcement, and clean revocation to `0` available modules on `Dashboard Overview`.
+  - Sprints 1-2 regression baseline checks (session isolation, role/permission boundaries, and existing module rendering) passed without regressions.
