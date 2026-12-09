@@ -682,6 +682,22 @@ describe('CyberHub User Management API', () => {
       expect(params).toEqual(['20', 10, ['user']]);
     });
 
+    test('approval atomically creates and links a new employee record', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [createManager()] })
+        .mockResolvedValueOnce({ rows: [createUser({ status: 'active' })] });
+      const response = await request(app)
+        .patch('/api/users/20/status').set('x-user-id', '10')
+        .send({ status: 'active' });
+      expect(response.status).toBe(200);
+      const [sql] = pool.query.mock.calls[1];
+      expect(sql).toContain('FOR UPDATE');
+      expect(sql).toContain('INSERT INTO employee');
+      expect(sql).toContain('ON CONFLICT (empno) DO NOTHING');
+      expect(sql).toContain('requested_empno = NULL');
+      expect(sql).toContain("role = 'user'");
+      expect(sql).toContain('u.requested_empno = e.empno AND e.newly_created');
+    });
+
     test('does not activate an ineligible or already-active employee', async () => {
       pool.query
         .mockResolvedValueOnce({ rows: [createManager()] })

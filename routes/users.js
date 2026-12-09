@@ -74,8 +74,9 @@ router.get('/', requireAuth, requireManager, async (req, res, next) => {
   try {
     const roles = getManageableRoles(req.manager.role);
     const result = await pool.query(
-      `SELECT id AS user_id, empno, full_name, email, role, status,
-              must_set_password, created_at
+      `SELECT id AS user_id, COALESCE(empno, requested_empno) AS empno,
+              full_name, email, role, status, must_set_password, created_at,
+              (requested_empno IS NOT NULL) AS new_employee_request
        FROM users
        WHERE id <> $1 AND role = ANY($2::varchar[])
        ORDER BY created_at DESC`,
@@ -189,7 +190,7 @@ router.patch('/:id', requireAuth, requireManager, async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid user ID.' });
     }
     const targetResult = await pool.query(
-      `SELECT id, role FROM users WHERE id = $1`, [id]
+      `SELECT id, role, requested_empno FROM users WHERE id = $1`, [id]
     );
     const target = targetResult.rows[0];
     if (!canManageTarget(req.manager, target)) {
@@ -215,6 +216,9 @@ router.patch('/:id', requireAuth, requireManager, async (req, res, next) => {
       });
     }
     const newRole = requestedRole || target.role;
+    if (target.requested_empno && newRole !== 'user') {
+      return res.status(400).json({ error: 'Approve the new employee request before assigning an elevated role.' });
+    }
     const result = await pool.query(
       `UPDATE users
        SET email = COALESCE($1, email), role = $2, updated_at = NOW()
@@ -252,22 +256,48 @@ router.patch('/:id/status', requireAuth, requireManager, async (req, res, next) 
     // Existing blocked -> active behavior remains the same.
     if (status === 'active') {
       const result = await pool.query(
-        `UPDATE users AS u
-         SET status = 'active', updated_at = NOW()
-         FROM employee AS e
-         WHERE u.id = $1
+        `WITH registration AS (
+           SELECT id, requested_empno, requested_firstname, requested_lastname
+           FROM users
+           WHERE id = $1 AND id <> $2 AND role = ANY($3::varchar[])
+             AND role = 'user' AND empno IS NULL
+             AND requested_empno IS NOT NULL AND status IN ('pending', 'blocked')
+           FOR UPDATE
+         ), actor_context AS MATERIALIZED (
+           SELECT set_config('app.current_user_id', $2::bigint::text, true) AS actor_id
+         ), new_employee AS (
+           INSERT INTO employee (empno, firstname, lastname)
+           SELECT requested_empno, requested_firstname, requested_lastname
+           FROM registration CROSS JOIN actor_context
+           WHERE actor_context.actor_id IS NOT NULL
+           ON CONFLICT (empno) DO NOTHING
+           RETURNING empno
+         ), eligible_employee AS (
+           SELECT e.empno, FALSE AS newly_created
+           FROM employee e
+           WHERE e.sepdate IS NULL AND e.is_deleted = FALSE
+           UNION ALL
+           SELECT empno, TRUE AS newly_created FROM new_employee
+         )
+         UPDATE users AS u
+         SET status = 'active', empno = e.empno, updated_at = NOW(),
+             requested_empno = NULL, requested_firstname = NULL, requested_lastname = NULL
+         FROM eligible_employee AS e CROSS JOIN actor_context
+         WHERE actor_context.actor_id IS NOT NULL
+           AND u.id = $1
            AND u.id <> $2
            AND u.role = ANY($3::varchar[])
-           AND u.empno = e.empno
-           AND e.sepdate IS NULL
-           AND e.is_deleted = FALSE
+           AND (
+             (u.empno = e.empno AND NOT e.newly_created)
+             OR (u.empno IS NULL AND u.requested_empno = e.empno AND e.newly_created)
+           )
            AND u.status IN ('pending', 'blocked')
          RETURNING u.id AS user_id, u.email, u.role, u.status`,
         [id, req.manager.id, getManageableRoles(req.manager.role)]
       );
       if (!result.rows[0]) {
         return res.status(404).json({
-          error: 'Account is not pending or blocked, is ineligible, or is not manageable.',
+          error: 'Account is not pending or blocked, is ineligible, is not manageable, or its requested employee number already exists.',
         });
       }
       return res.json({
