@@ -72,18 +72,4 @@
 ## 4. Handoff & Visual Previews
 - **Figma Frame / Page Name:** `🎨 Hi-Fi Mockups — Sprint 1 (S1-UIX-04)`
 
-### Login & Registration
-| Login (`#login`) | Registration (`#register`) |
-| :---: | :---: |
-| ![Login Mockup](./image_5e0a58.png)[cite: 9] | ![Registration Mockup](./image_5e0d03.png)[cite: 10] |
 
-### Dashboard Overview (Main Page)
-![Dashboard Overview Mockup](./image_5d9527.png)[cite: 4]
-
-### User Management
-![User Management Mockup](./image_5e09fb.png)[cite: 7]
-
-### Rights & Permissions
-![Rights & Permissions Mockup](./image_5e0a1c.png)[cite: 8]
-
----

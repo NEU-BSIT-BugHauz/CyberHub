@@ -65,8 +65,3 @@
   - Label: `Customer Sign In — not enabled` (dark text `#06281E`, `13px` SemiBold)[cite: 8]
   - Specs: Full-width (`100%`), `44px` height, `8px` radius, non-interactive/disabled state[cite: 8]
 
-### Card Footer Links
-- **Row 1:** `New customer?` (`#94A3B8`) + `View registration preview` (`#10B981`)[cite: 8]
-- **Row 2:** `Are you an employee?` (`#94A3B8`) + `Go to Employee Login` (`#10B981`)[cite: 8]
-
-
