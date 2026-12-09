@@ -531,7 +531,7 @@ registerForm.addEventListener('submit', async (event) => {
     registerForm.reset();
     showLogin(
       data.message ||
-        'Registration submitted. Your account is pending administrator approval.',
+        'Registration submitted. Your account is pending superadmin approval.',
       'success'
     );
   } catch (error) {
@@ -729,6 +729,8 @@ function renderUsers() {
     const status = escapeHtml(user.status);
     const isBlocked = user.status === 'blocked';
     const isPending = user.status === 'pending';
+    const application = isPending || user.registration_requires_approval || user.new_employee_request;
+    const canManageApplication = !application || isSuperadmin();
     const needsPassword = user.must_set_password;
 
     return `
@@ -751,7 +753,7 @@ function renderUsers() {
         </td>
         <td>
           <div class="action-group">
-            ${isPending ? `
+            ${isPending && isSuperadmin() ? `
             <button
               type="button"
               class="btn btn-small btn-unblock"
@@ -762,7 +764,7 @@ function renderUsers() {
               Approve
             </button>` : ''}
 
-            <button
+            ${canManageApplication ? `<button
               type="button"
               class="btn btn-small btn-edit"
               data-action="edit"
@@ -778,8 +780,8 @@ function renderUsers() {
               data-id="${id}"
               data-status="${isBlocked ? 'active' : 'blocked'}"
             >
-              ${isBlocked ? 'Unblock' : 'Block'}
-            </button>
+              ${isBlocked ? (application ? 'Approve' : 'Unblock') : (application ? 'Reject' : 'Block')}
+            </button>` : '<span class="muted">Superadmin approval required</span>'}
           </div>
         </td>
       </tr>
@@ -1054,9 +1056,11 @@ async function updateUserStatus(userId, status) {
   if (!isAdmin()) return;
 
   const target = users.find((user) => String(user.user_id) === String(userId));
+  const application = target?.status === 'pending' || target?.registration_requires_approval || target?.new_employee_request;
+  if (application && !isSuperadmin()) return;
   const action = status === 'blocked'
-    ? 'block'
-    : target?.status === 'pending' ? 'approve' : 'unblock';
+    ? (application ? 'reject' : 'block')
+    : application ? 'approve' : 'unblock';
 
   const confirmed = window.confirm(
     target?.new_employee_request && status === 'active'

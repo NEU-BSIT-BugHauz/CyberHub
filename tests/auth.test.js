@@ -260,7 +260,7 @@ describe('CyberHub authentication API', () => {
       expect(response.status).toBe(401);
     });
 
-    test('rejects accounts awaiting administrator approval', async () => {
+    test('rejects accounts awaiting superadmin approval', async () => {
       const passwordHash = await createPasswordHash('Password123');
 
       pool.query.mockResolvedValueOnce({
@@ -281,7 +281,7 @@ describe('CyberHub authentication API', () => {
 
       expect(response.status).toBe(403);
       expect(response.body.error).toMatch(
-        /awaiting administrator approval/i
+        /awaiting superadmin approval/i
       );
     });
 

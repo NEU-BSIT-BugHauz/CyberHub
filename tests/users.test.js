@@ -663,9 +663,9 @@ describe('CyberHub User Management API', () => {
   });
 
   describe('Pending employee approval', () => {
-    test('approves an eligible pending regular user', async () => {
+    test('superadmin approves an eligible pending regular user', async () => {
       pool.query
-        .mockResolvedValueOnce({ rows: [createManager()] })
+        .mockResolvedValueOnce({ rows: [createManager({ role: 'superadmin' })] })
         .mockResolvedValueOnce({ rows: [createUser({ status: 'active' })] });
 
       const response = await request(app)
@@ -679,11 +679,11 @@ describe('CyberHub User Management API', () => {
       expect(sql).toContain("u.status IN ('pending', 'blocked')");
       expect(sql).toContain('e.sepdate IS NULL');
       expect(sql).toContain('e.is_deleted = FALSE');
-      expect(params).toEqual(['20', 10, ['user']]);
+      expect(params).toEqual(['20', 10, ['user', 'admin'], true]);
     });
 
     test('approval atomically creates and links a new employee record', async () => {
-      pool.query.mockResolvedValueOnce({ rows: [createManager()] })
+      pool.query.mockResolvedValueOnce({ rows: [createManager({ role: 'superadmin' })] })
         .mockResolvedValueOnce({ rows: [createUser({ status: 'active' })] });
       const response = await request(app)
         .patch('/api/users/20/status').set('x-user-id', '10')
@@ -696,6 +696,31 @@ describe('CyberHub User Management API', () => {
       expect(sql).toContain('requested_empno = NULL');
       expect(sql).toContain("role = 'user'");
       expect(sql).toContain('u.requested_empno = e.empno AND e.newly_created');
+    });
+
+    test('ordinary admins cannot approve pending or previously rejected applications', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [createManager()] })
+        .mockResolvedValueOnce({ rows: [] });
+      const response = await request(app)
+        .patch('/api/users/20/status').set('x-user-id', '10')
+        .send({ status: 'active' });
+      expect(response.status).toBe(404);
+      const [sql, params] = pool.query.mock.calls[1];
+      expect(params[3]).toBe(false);
+      expect(sql).toContain("u.status = 'blocked' AND NOT u.registration_requires_approval");
+      expect(sql).toContain('AND $4::boolean');
+    });
+
+    test('ordinary admins cannot block applications to bypass approval', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [createManager()] })
+        .mockResolvedValueOnce({ rows: [] });
+      const response = await request(app)
+        .patch('/api/users/20/status').set('x-user-id', '10')
+        .send({ status: 'blocked' });
+      expect(response.status).toBe(404);
+      const [sql, params] = pool.query.mock.calls[1];
+      expect(params[4]).toBe(false);
+      expect(sql).toContain("status <> 'pending' AND NOT registration_requires_approval");
     });
 
     test('does not activate an ineligible or already-active employee', async () => {

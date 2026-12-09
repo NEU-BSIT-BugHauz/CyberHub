@@ -123,8 +123,8 @@ router.post('/register', registrationLimiter, async (req, res, next) => {
     const result = employee
       ? await pool.query(
         `INSERT INTO users
-          (full_name, empno, email, password_hash, role, status, must_set_password)
-         VALUES ($1, $2, $3, $4, 'user', 'pending', FALSE)
+          (full_name, empno, email, password_hash, role, status, must_set_password, registration_requires_approval)
+         VALUES ($1, $2, $3, $4, 'user', 'pending', FALSE, TRUE)
          RETURNING id AS user_id, empno, full_name, email,
                    role, status, must_set_password`,
         [fullName, employee.empno, email, passwordHash]
@@ -132,8 +132,8 @@ router.post('/register', registrationLimiter, async (req, res, next) => {
       : await pool.query(
         `INSERT INTO users
           (full_name, email, password_hash, role, status, must_set_password,
-           requested_empno, requested_firstname, requested_lastname)
-         VALUES ($1, $2, $3, 'user', 'pending', FALSE, $4, $5, $6)
+           requested_empno, requested_firstname, requested_lastname, registration_requires_approval)
+         VALUES ($1, $2, $3, 'user', 'pending', FALSE, $4, $5, $6, TRUE)
          RETURNING id AS user_id, requested_empno AS empno, full_name, email,
                    role, status, must_set_password`,
         [fullName, email, passwordHash, empno, firstname, lastname]
@@ -148,7 +148,7 @@ router.post('/register', registrationLimiter, async (req, res, next) => {
 
     return res.status(201).json({
       message:
-        'Registration submitted. Your account is pending administrator approval.',
+        'Registration submitted. Your account is pending superadmin approval.',
       user: sanitizeUser(user),
     });
   } catch (err) {
@@ -206,7 +206,7 @@ router.post('/login', async (req, res, next) => {
     if (user.status !== 'active') {
       return res.status(403).json({
         error: user.status === 'pending'
-          ? 'Your account is awaiting administrator approval.'
+          ? 'Your account is awaiting superadmin approval.'
           : 'Your account is blocked.',
       });
     }

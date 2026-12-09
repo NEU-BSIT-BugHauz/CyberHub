@@ -76,7 +76,8 @@ router.get('/', requireAuth, requireManager, async (req, res, next) => {
     const result = await pool.query(
       `SELECT id AS user_id, COALESCE(empno, requested_empno) AS empno,
               full_name, email, role, status, must_set_password, created_at,
-              (requested_empno IS NOT NULL) AS new_employee_request
+              (requested_empno IS NOT NULL) AS new_employee_request,
+              registration_requires_approval
        FROM users
        WHERE id <> $1 AND role = ANY($2::varchar[])
        ORDER BY created_at DESC`,
@@ -190,11 +191,15 @@ router.patch('/:id', requireAuth, requireManager, async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid user ID.' });
     }
     const targetResult = await pool.query(
-      `SELECT id, role, requested_empno FROM users WHERE id = $1`, [id]
+      `SELECT id, role, status, requested_empno, registration_requires_approval FROM users WHERE id = $1`, [id]
     );
     const target = targetResult.rows[0];
     if (!canManageTarget(req.manager, target)) {
       return res.status(404).json({ error: 'User not found or not manageable.' });
+    }
+    if (req.manager.role !== 'superadmin' &&
+        (target.status === 'pending' || target.registration_requires_approval || target.requested_empno)) {
+      return res.status(403).json({ error: 'Only superadmins may manage registration applications.' });
     }
     const email = req.body.email === undefined
       ? null : String(req.body.email).trim().toLowerCase();
@@ -223,9 +228,10 @@ router.patch('/:id', requireAuth, requireManager, async (req, res, next) => {
       `UPDATE users
        SET email = COALESCE($1, email), role = $2, updated_at = NOW()
        WHERE id = $3 AND id <> $4 AND role = ANY($5::varchar[])
+         AND ($6::boolean OR (status <> 'pending' AND NOT registration_requires_approval AND requested_empno IS NULL))
        RETURNING id AS user_id, empno, full_name, email, role,
                  status, must_set_password, created_at`,
-      [email, newRole, id, req.manager.id, getManageableRoles(req.manager.role)]
+      [email, newRole, id, req.manager.id, getManageableRoles(req.manager.role), req.manager.role === 'superadmin']
     );
     if (!result.rows[0]) {
       return res.status(404).json({ error: 'User not found or not manageable.' });
@@ -260,6 +266,7 @@ router.patch('/:id/status', requireAuth, requireManager, async (req, res, next) 
            SELECT id, requested_empno, requested_firstname, requested_lastname
            FROM users
            WHERE id = $1 AND id <> $2 AND role = ANY($3::varchar[])
+             AND $4::boolean
              AND role = 'user' AND empno IS NULL
              AND requested_empno IS NOT NULL AND status IN ('pending', 'blocked')
            FOR UPDATE
@@ -281,7 +288,8 @@ router.patch('/:id/status', requireAuth, requireManager, async (req, res, next) 
          )
          UPDATE users AS u
          SET status = 'active', empno = e.empno, updated_at = NOW(),
-             requested_empno = NULL, requested_firstname = NULL, requested_lastname = NULL
+             requested_empno = NULL, requested_firstname = NULL, requested_lastname = NULL,
+             registration_requires_approval = FALSE
          FROM eligible_employee AS e CROSS JOIN actor_context
          WHERE actor_context.actor_id IS NOT NULL
            AND u.id = $1
@@ -292,12 +300,13 @@ router.patch('/:id/status', requireAuth, requireManager, async (req, res, next) 
              OR (u.empno IS NULL AND u.requested_empno = e.empno AND e.newly_created)
            )
            AND u.status IN ('pending', 'blocked')
+           AND ($4::boolean OR (u.status = 'blocked' AND NOT u.registration_requires_approval AND u.requested_empno IS NULL))
          RETURNING u.id AS user_id, u.email, u.role, u.status`,
-        [id, req.manager.id, getManageableRoles(req.manager.role)]
+        [id, req.manager.id, getManageableRoles(req.manager.role), req.manager.role === 'superadmin']
       );
       if (!result.rows[0]) {
         return res.status(404).json({
-          error: 'Account is not pending or blocked, is ineligible, is not manageable, or its requested employee number already exists.',
+          error: 'Account is ineligible, not manageable, awaiting superadmin approval, or its requested employee number already exists.',
         });
       }
       return res.json({
@@ -308,10 +317,12 @@ router.patch('/:id/status', requireAuth, requireManager, async (req, res, next) 
 
     const result = await pool.query(
       `UPDATE users
-       SET status = $1, updated_at = NOW()
+       SET status = $1, updated_at = NOW(),
+           registration_requires_approval = registration_requires_approval OR status = 'pending'
        WHERE id = $2 AND id <> $3 AND role = ANY($4::varchar[])
+         AND ($5::boolean OR (status <> 'pending' AND NOT registration_requires_approval AND requested_empno IS NULL))
        RETURNING id AS user_id, email, role, status`,
-      [status, id, req.manager.id, getManageableRoles(req.manager.role)]
+      [status, id, req.manager.id, getManageableRoles(req.manager.role), req.manager.role === 'superadmin']
     );
     const user = result.rows[0];
     if (!user) {
