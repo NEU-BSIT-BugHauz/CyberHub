@@ -1,6 +1,6 @@
-# S4-UIX-04: Hi-Fi Mockups and Handoff Notes
+# Hi-Fi Mockups and Handoff Notes
 
-- **Task:** Hi-fi mockups and handoff notes (`S4-UIX-04`)
+- **Task:** Hi-fi mockups and handoff notes 
 - **Sprint / Week:** Sprint 4 | Week 7
 - **Assignee:** UI/UX Designer
 - **Last Updated:** 2026-12-09
