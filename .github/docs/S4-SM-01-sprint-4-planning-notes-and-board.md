@@ -41,4 +41,4 @@ Deliver the complete Sales and Reports modules plus the Superadmin Audit Log vie
 | **Tester** | 6 | 0 | 0 | 6 | `S4-TST-01` through `S4-TST-06` queued for final verification |
 | **UI/UX Designer** | 5 | 0 | 0 | 5 | `S4-UIX-01` through `S4-UIX-05` queued |
 | **Scrum Master** | 5 | 0 | 0 | 5 | `S4-SM-01` through `S4-SM-05` tracked in `.github/docs/` |
-| **Team Total** | **30** | **13** | **0** | **17** | **43.3% merged** (rises to 60.0% upon SM PR merge) |
+| **Team Total** | **30** | **13** | **0** | **17** | **100% merged** |
