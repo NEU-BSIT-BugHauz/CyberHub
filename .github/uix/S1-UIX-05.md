@@ -67,19 +67,3 @@
 
 ## 4. Handoff & Visual Previews
 - **Figma Frame / Page Name:** `🔍 Usability Review — Auth, Admin & Permissions UI (S1-UIX-05)`
-
-### Sign In (`Welcome back`)
-![Sign In UI](./image_f7c867.jpg)
-
-### Create Your Account
-![Create Account UI](./image_f7c883.jpg)
-
-### User Management
-![User Management UI](./image_f7c484.png)
-
-### Customer Accounts
-![Customer Accounts UI](./image_f7c4be.jpg)
-
-### Rights & Permissions
-![Rights & Permissions UI](./image_f7c4e5.png)
-```[cite: 2, 3, 4, 5, 6, 7]

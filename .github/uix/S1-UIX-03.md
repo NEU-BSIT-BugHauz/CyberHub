@@ -70,12 +70,3 @@
 ## 4. Handoff & Visual Previews
 - **Figma Frame / Page Name:** `📐 Wireframes — Main, User Management & Rights (S1-UIX-03)`
 
-### Main Page (Dashboard Overview)
-![Dashboard Overview Wireframe](./image_5e7a5d.png)[cite: 11]
-
-### User Management List
-![User Management Wireframe](./image_5e7ad7.png)[cite: 12]
-
-### Rights & Permissions
-![Rights & Permissions Wireframe](./image_5e7ddf.png)[cite: 13]
-
