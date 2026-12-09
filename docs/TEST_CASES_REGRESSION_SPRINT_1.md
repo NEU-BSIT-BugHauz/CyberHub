@@ -1,6 +1,9 @@
 \# CyberHub Sprint 1 Regression Test Cases
 
 
+
+Related Issue: #<ISSUE\_NUM>
+
 Scope: Regression verification of Sprint 1 functionality—registration, login/logout and session state, set/reset password flows, user/role management access controls, and baseline security/smoke checks (`docs/TEST\_PLAN.md`, `docs/TEST\_CASES\_AUTH.md`, `routes/auth.js`, `routes/users.js`).
 
 
@@ -38,7 +41,6 @@ Scope: Regression verification of Sprint 1 functionality—registration, login/l
 - **TC-REG-S1-03 & TC-REG-S1-04 (Login, Session & Password Flows):** Empty credential rejection (400 on /api/auth/login) verified during live smoke check; full login/logout/password reset re-run on latest Sprint 2 build pending fresh test pass.
 - **TC-REG-S1-05 & TC-REG-S1-06 (Roles, Access Boundaries & Smoke Suite):** Unauthenticated /api/users (401) and unauthorized /api/users (403) verified in live checks; re-run of 
 pm test / Jest smoke suite and latest Sprint 2 build check pending fresh execution.
-
 ## Sprint 3 Regression Execution (S3-TST-05 - Sprint 3 / Week 6)
 
 - **Target Environment:** https://cyberhub-team.vercel.app
