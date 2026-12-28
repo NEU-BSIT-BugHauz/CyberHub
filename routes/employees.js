@@ -361,7 +361,14 @@ async function changeEmployeeLifecycle(req, res, next, operation, separationDate
     });
     if (outcome.error) return res.status(outcome.status).json({ error: outcome.error });
     res.json({ employee: outcome.employee });
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (error.code === '23503') {
+      return res.status(409).json({
+        error: 'Deactivate this employee only after their active job history and sales have been handled.'
+      });
+    }
+    next(error);
+  }
 }
 
 router.delete('/:empno', requireAuth, requireDelete, validateEmployeeNumber, (req, res, next) =>
