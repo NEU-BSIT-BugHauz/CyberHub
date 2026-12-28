@@ -192,8 +192,8 @@ test('deletes only the selected event while preserving employee record', async (
   auth();
   transaction();
   expect((await signed('delete', '/DEV1/2024-01-01')).status).toBe(200);
-  expect(client.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM jobhistory WHERE empno = $1 AND jobcode = $2 AND effdate = $3'),
-    ['EMP11', 'DEV1', '2024-01-01']);
+  expect(client.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE jobhistory'),
+    ['EMP11', 'DEV1', '2024-01-01', 1]);
   expect(client.query.mock.calls.some(([sql]) => sql.includes('DELETE FROM employee'))).toBe(false);
   expect(client.query).toHaveBeenLastCalledWith('COMMIT');
 });
