@@ -1,4 +1,4 @@
--- 043_import_hopedb_legacy_data.sql
+-- 046_import_hopedb_legacy_data.sql
 -- Import the supplied Hope, Inc. sample dataset into CyberHub's existing schema.
 -- This migration deliberately excludes the source DROP/CREATE statements and
 -- its alternate audit functions. CyberHub's schema, audit_log and API routes
