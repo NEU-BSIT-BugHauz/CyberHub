@@ -48,7 +48,7 @@ test('lists jobs with parameterized search', async () => {
   const res = await authenticated('get', '?search=DEV1');
   expect(res.status).toBe(200);
   expect(res.body.jobs).toEqual([job]);
-  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('FROM job'), ['DEV1']);
+  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('FROM job'), ['DEV1', false]);
 });
 
 test('rejects invalid search length', async () => {
