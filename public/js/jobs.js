@@ -17,6 +17,8 @@
     <form id="job-search-form" class="form-grid">
       <div class="form-field"><label for="job-search">Search jobs</label>
       <input id="job-search" type="search" maxlength="20" placeholder="Job code or description"></div>
+      <div class="form-field"><label for="job-status">Record status</label>
+      <select id="job-status"><option value="active">Active</option><option value="deleted">Deleted</option></select></div>
       <div class="form-actions"><button class="btn btn-primary" type="submit">Search</button>
       <button class="btn btn-outline" id="job-reset" type="button">Reset</button></div>
     </form>
@@ -29,7 +31,7 @@
       <button class="btn btn-outline" id="job-cancel" type="button">Cancel</button></div>
     </form>
     <div class="table-wrapper">
-      <table><thead><tr><th>Code</th><th>Description</th><th>Actions</th></tr></thead>
+      <table><thead><tr><th>Code</th><th>Description</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody id="job-rows"></tbody></table>
     </div>`;
   view.append(panel);
@@ -44,7 +46,7 @@
   function rowMessage(text) {
     const row = $('job-rows').insertRow();
     const cell = row.insertCell();
-    cell.colSpan = 3;
+    cell.colSpan = 4;
     cell.textContent = text;
   }
   function hideEditor() {
@@ -54,7 +56,8 @@
     $('job-editor').classList.add('hidden');
   }
   function openEditor(record = null) {
-    if (busy || !(record ? rights().can_edit : rights().can_create)) return;
+    if (busy || $('job-status').value !== 'active' ||
+        !(record ? rights().can_edit : rights().can_create)) return;
     editing = record?.jobcode ?? null;
     $('job-code').value = editing ?? '';
     $('job-code').readOnly = Boolean(editing);
@@ -62,12 +65,23 @@
     $('job-editor').classList.remove('hidden');
     $(editing ? 'job-name' : 'job-code').focus();
   }
+  function addAction(cell, label, handler) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline';
+    button.textContent = label;
+    button.addEventListener('click', handler);
+    cell.append(button, ' ');
+  }
   async function load() {
     const request = ++version;
     $('job-rows').replaceChildren();
     rowMessage('Loading jobs...');
     try {
-      const query = new URLSearchParams({ search: $('job-search').value.trim() });
+      const query = new URLSearchParams({
+        search: $('job-search').value.trim(),
+        status: $('job-status').value
+      });
       const { jobs } = await apiRequest('/api/jobs?' + query);
       if (request !== version || !visible) return false;
       $('job-rows').replaceChildren();
@@ -76,18 +90,13 @@
         const row = $('job-rows').insertRow();
         row.insertCell().textContent = record.jobcode;
         row.insertCell().textContent = record.jobdesc ?? '';
+        row.insertCell().textContent = record.is_deleted ? 'Deleted' : 'Active';
         const actions = row.insertCell();
-        for (const [allowed, label, handler] of [
-          [rights().can_edit, 'Edit', () => openEditor(record)],
-          [rights().can_delete, 'Delete', () => remove(record)]
-        ]) {
-          if (!allowed) continue;
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'btn btn-outline';
-          button.textContent = label;
-          button.addEventListener('click', handler);
-          actions.append(button, ' ');
+        if (record.is_deleted) {
+          if (rights().can_delete) addAction(actions, 'Restore', () => restore(record));
+        } else {
+          if (rights().can_edit) addAction(actions, 'Edit', () => openEditor(record));
+          if (rights().can_delete) addAction(actions, 'Delete', () => remove(record));
         }
         if (!actions.childElementCount) actions.textContent = '—';
       }
@@ -101,25 +110,44 @@
     }
   }
   async function remove(record) {
-    if (busy || !rights().can_delete || !confirm('Delete job ' + record.jobcode + '? This cannot be undone.')) return;
+    if (busy || !rights().can_delete ||
+        !confirm('Move job ' + record.jobcode + ' to Deleted? It can be restored later. Jobs with active assignments cannot be deleted.')) return;
     busy = true;
     try {
       await apiRequest('/api/jobs/' + encodeURIComponent(record.jobcode), { method: 'DELETE' });
-      if (visible && await load()) message('Job deleted.', 'success');
+      if (visible && await load()) message('Job moved to Deleted.', 'success');
     } catch (error) { if (visible) message(error.message, 'error'); }
     finally { busy = false; }
   }
+  async function restore(record) {
+    if (busy || !rights().can_delete ||
+        !confirm('Restore job ' + record.jobcode + '?')) return;
+    busy = true;
+    try {
+      await apiRequest('/api/jobs/' + encodeURIComponent(record.jobcode) + '/restore', { method: 'PATCH' });
+      if (visible && await load()) message('Job restored.', 'success');
+    } catch (error) { if (visible) message(error.message, 'error'); }
+    finally { busy = false; }
+  }
+
   $('job-add').addEventListener('click', () => openEditor());
   $('job-cancel').addEventListener('click', hideEditor);
   $('job-search-form').addEventListener('submit', event => {
     event.preventDefault(); message(''); load();
   });
+  $('job-status').addEventListener('change', () => {
+    hideEditor(); message(''); load();
+  });
   $('job-reset').addEventListener('click', () => {
-    $('job-search-form').reset(); message(''); load();
+    $('job-search-form').reset();
+    updateStatusOption();
+    message('');
+    load();
   });
   $('job-editor').addEventListener('submit', async event => {
     event.preventDefault();
-    if (busy || !(editing ? rights().can_edit : rights().can_create)) return;
+    if (busy || $('job-status').value !== 'active' ||
+        !(editing ? rights().can_edit : rights().can_create)) return;
     busy = true;
     $('job-save').disabled = true;
     const code = editing;
@@ -139,11 +167,17 @@
     finally { busy = false; $('job-save').disabled = false; }
   });
 
+  function updateStatusOption() {
+    const deletedOption = $('job-status').querySelector('option[value="deleted"]');
+    deletedOption.hidden = !rights().can_delete;
+    if (!rights().can_delete && $('job-status').value === 'deleted') $('job-status').value = 'active';
+  }
   function update() {
     const active = !dashboard.classList.contains('hidden') && !view.classList.contains('hidden') &&
       title.textContent.trim() === 'Human Resources' && rights().can_view;
     panel.classList.toggle('hidden', !active);
-    $('job-add').classList.toggle('hidden', !rights().can_create);
+    $('job-add').classList.toggle('hidden', !rights().can_create || $('job-status').value !== 'active');
+    updateStatusOption();
     if (active && !visible) {
       visible = true;
       message('');
@@ -153,6 +187,7 @@
       version++;
       $('job-rows').replaceChildren();
       $('job-search-form').reset();
+      updateStatusOption();
       hideEditor();
       message('');
     }
