@@ -122,6 +122,7 @@ router.get('/', requireAuth, requireView, requireDeletedListPermission, async (r
          SELECT h.jobcode, h.deptcode
          FROM jobhistory h
          WHERE h.empno = e.empno
+           AND h.is_deleted = FALSE
            AND h.effdate <= LEAST(CURRENT_DATE, COALESCE(e.sepdate, CURRENT_DATE))
          ORDER BY h.effdate DESC, h.jobcode DESC
          LIMIT 1
@@ -166,6 +167,7 @@ router.get('/:empno/profile', requireAuth, requireView, validateEmployeeNumber, 
          SELECT h.jobcode, h.deptcode, h.effdate
          FROM jobhistory h
          WHERE h.empno = e.empno
+           AND h.is_deleted = FALSE
            AND h.effdate <= LEAST(CURRENT_DATE, COALESCE(e.sepdate, CURRENT_DATE))
          ORDER BY h.effdate DESC, h.jobcode DESC
          LIMIT 1
