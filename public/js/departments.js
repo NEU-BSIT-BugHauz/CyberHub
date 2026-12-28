@@ -137,7 +137,10 @@
     event.preventDefault(); message(''); load();
   });
   $('department-status').addEventListener('change', () => {
-    hideEditor(); message(''); load();
+    hideEditor();
+    $('department-add').classList.toggle('hidden', !rights().can_create || $('department-status').value !== 'active');
+    message('');
+    load();
   });
   $('department-reset').addEventListener('click', () => {
     $('department-search-form').reset();
