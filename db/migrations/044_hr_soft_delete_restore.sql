@@ -3,8 +3,6 @@
 -- Existing records are retained. No hard deletes or truncation are permitted.
 -- The existing CyberHub audit_user() triggers remain the single audit pipeline.
 
-BEGIN;
-
 ALTER TABLE public.employee
   ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
 
@@ -291,4 +289,3 @@ REVOKE ALL ON public.vw_employee_current_assignment,
   public.vw_report_master_list
 FROM PUBLIC, anon, authenticated;
 
-COMMIT;
