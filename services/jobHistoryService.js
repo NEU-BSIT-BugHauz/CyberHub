@@ -4,7 +4,7 @@ async function getJobHistory(queryable, empno, includeDeleted = false) {
     `SELECT h.empno, h.jobcode, j.jobdesc, h.deptcode, d.deptname,
             to_char(h.effdate, 'YYYY-MM-DD') AS effdate, h.salary::text AS salary,
             h.is_deleted, h.stamp,
-            to_char(h.deleted_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS deleted_at,
+            h.deleted_at,
             h.deleted_by
      FROM jobhistory h
      JOIN job j ON j.jobcode = h.jobcode
