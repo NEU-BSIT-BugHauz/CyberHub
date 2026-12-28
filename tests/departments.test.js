@@ -122,7 +122,7 @@ test('deletes an unused department', async () => {
   superadmin();
   client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({ rows: [department] });
   expect((await authenticated('delete', '/IT')).status).toBe(200);
-  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('DELETE FROM department'), ['IT']);
+  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('UPDATE department'), ['IT', 1]);
 });
 
 test('blocks deletion of a department used by job history', async () => {
