@@ -13,12 +13,12 @@ BEGIN
   INSERT INTO public.department(deptcode,deptname) VALUES ('ZZR','Test Department');
   INSERT INTO public.job(jobcode,jobdesc) VALUES ('ZZR1','Test Position');
   UPDATE public.department SET deptname='Updated Department' WHERE deptcode='ZZR';
-  DELETE FROM public.job WHERE jobcode='ZZR1';
+  UPDATE public.job SET is_deleted=TRUE, deleted_at=NOW() WHERE jobcode='ZZR1';
 
   IF NOT EXISTS (SELECT 1 FROM public.fn_query_audit_logs(p_table_name=>'department',p_action=>'INSERT') WHERE record_id='ZZR')
     OR NOT EXISTS (SELECT 1 FROM public.fn_query_audit_logs(p_table_name=>'department',p_action=>'UPDATE') WHERE record_id='ZZR')
     OR NOT EXISTS (SELECT 1 FROM public.fn_query_audit_logs(p_table_name=>'job',p_action=>'INSERT') WHERE record_id='ZZR1')
-    OR NOT EXISTS (SELECT 1 FROM public.fn_query_audit_logs(p_table_name=>'job',p_action=>'DELETE') WHERE record_id='ZZR1') THEN
+    OR NOT EXISTS (SELECT 1 FROM public.fn_query_audit_logs(p_table_name=>'job',p_action=>'UPDATE') WHERE record_id='ZZR1') THEN
     RAISE EXCEPTION 'HR record ID audit regression';
   END IF;
 

@@ -1,4 +1,4 @@
--- Run only against an isolated database after migration 040.
+-- Run only against an isolated database after migrations 040 and 045.
 BEGIN;
 
 DO $test$
@@ -53,7 +53,7 @@ BEGIN
     END IF;
 
     -- Owner/backend access still works, including effective-date lookup and
-    -- the existing product child-record delete protection.
+    -- the hard-delete restriction for products.
     INSERT INTO public.customer(custno,custname,payterm)
         VALUES ('SEC-TEST','Security Test','COD');
     INSERT INTO public.product(prodcode,description,unit)
@@ -78,8 +78,11 @@ BEGIN
     END IF;
     BEGIN
         DELETE FROM public.product WHERE prodcode='SEC001';
-        RAISE EXCEPTION 'Product delete guard failed';
-    EXCEPTION WHEN foreign_key_violation THEN NULL;
+        RAISE EXCEPTION 'Product hard-delete protection failed';
+    EXCEPTION WHEN SQLSTATE 'P0001' THEN
+        IF SQLERRM NOT LIKE 'Hard delete/truncate is disabled for product.%' THEN
+            RAISE;
+        END IF;
     END;
 END
 $test$;
