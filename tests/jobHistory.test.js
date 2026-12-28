@@ -25,6 +25,7 @@ function auth(role = 'superadmin', rights = {}) {
 }
 function transaction({ target = employee, existing = true, duplicate = false, result = { empno: employee.empno, ...record }, error = null } = {}) {
   client.query.mockImplementation(async sql => {
+    if (sql.includes('SELECT EXISTS (SELECT 1 FROM public.job')) return { rows: [{ job_active: true, department_active: true }] };
     if (sql.includes('FROM employee WHERE')) return { rows: target ? [target] : [] };
     if (sql.includes('SELECT 1 FROM jobhistory')) {
       if (sql.includes('AND jobcode = $2')) return { rows: existing ? [{ exists: true }] : [] };
