@@ -158,4 +158,94 @@ REVOKE ALL ON FUNCTION public.cyberhub_hr_lifecycle_stamp(),
   public.cyberhub_prevent_hr_parent_soft_delete()
 FROM PUBLIC, anon, authenticated;
 
+
+-- Keep all standard HR reporting surfaces consistent with the soft-delete state.
+-- Deleted job-history events stay available through the authorized history API
+-- and audit log, but do not appear in current assignment or default reports.
+CREATE OR REPLACE VIEW public.vw_employee_current_assignment
+WITH (security_invoker = true) AS
+SELECT
+    e.empno,
+    e.firstname,
+    e.lastname,
+    CONCAT_WS(' ', e.firstname, e.lastname) AS full_name,
+    e.gender,
+    e.birthdate,
+    e.hiredate,
+    e.sepdate,
+    CASE WHEN e.sepdate IS NULL THEN 'active' ELSE 'separated' END AS employment_status,
+    assignment.jobcode,
+    j.jobdesc,
+    assignment.deptcode,
+    d.deptname,
+    assignment.effdate AS current_effdate,
+    assignment.salary AS current_salary
+FROM public.employee e
+LEFT JOIN LATERAL (
+    SELECT h.jobcode, h.deptcode, h.effdate, h.salary
+    FROM public.jobhistory h
+    WHERE h.empno = e.empno
+      AND h.is_deleted = FALSE
+      AND h.effdate <= LEAST(CURRENT_DATE, COALESCE(e.sepdate, CURRENT_DATE))
+    ORDER BY h.effdate DESC, h.jobcode DESC
+    LIMIT 1
+) assignment ON TRUE
+LEFT JOIN public.job j
+  ON j.jobcode = assignment.jobcode AND j.is_deleted = FALSE
+LEFT JOIN public.department d
+  ON d.deptcode = assignment.deptcode AND d.is_deleted = FALSE
+WHERE e.is_deleted = FALSE;
+
+CREATE OR REPLACE VIEW public.vw_active_employee_current_assignment
+WITH (security_invoker = true) AS
+SELECT *
+FROM public.vw_employee_current_assignment
+WHERE employment_status = 'active';
+
+CREATE OR REPLACE VIEW public.vw_report_all_employees
+WITH (security_invoker = true) AS
+SELECT
+  e.empno, e.lastname, e.firstname, e.gender, e.birthdate, e.hiredate, e.sepdate,
+  CASE WHEN e.sepdate IS NULL THEN 'active' ELSE 'separated' END AS employment_status,
+  ca.deptcode, ca.deptname, ca.jobcode, ca.jobdesc, ca.current_salary AS salary
+FROM public.employee e
+LEFT JOIN public.vw_employee_current_assignment ca ON ca.empno = e.empno
+WHERE e.is_deleted = FALSE
+ORDER BY e.lastname, e.firstname;
+
+CREATE OR REPLACE VIEW public.vw_report_active_employees
+WITH (security_invoker = true) AS
+SELECT *
+FROM public.vw_report_all_employees
+WHERE sepdate IS NULL;
+
+CREATE OR REPLACE VIEW public.vw_report_employee_job_history
+WITH (security_invoker = true) AS
+SELECT
+  jh.empno, e.lastname, e.firstname, jh.effdate, jh.jobcode, j.jobdesc,
+  jh.deptcode, d.deptname, jh.salary
+FROM public.jobhistory jh
+JOIN public.employee e ON e.empno = jh.empno
+LEFT JOIN public.job j ON j.jobcode = jh.jobcode
+LEFT JOIN public.department d ON d.deptcode = jh.deptcode
+WHERE e.is_deleted = FALSE AND jh.is_deleted = FALSE
+ORDER BY jh.empno, jh.effdate DESC;
+
+CREATE OR REPLACE VIEW public.vw_report_master_list
+WITH (security_invoker = true) AS
+SELECT d.deptcode, d.deptname, COUNT(DISTINCT ca.empno) AS active_employee_count
+FROM public.department d
+LEFT JOIN public.vw_active_employee_current_assignment ca ON ca.deptcode = d.deptcode
+WHERE d.is_deleted = FALSE
+GROUP BY d.deptcode, d.deptname
+ORDER BY d.deptcode;
+
+REVOKE ALL ON public.vw_employee_current_assignment,
+  public.vw_active_employee_current_assignment,
+  public.vw_report_all_employees,
+  public.vw_report_active_employees,
+  public.vw_report_employee_job_history,
+  public.vw_report_master_list
+FROM PUBLIC, anon, authenticated;
+
 COMMIT;
