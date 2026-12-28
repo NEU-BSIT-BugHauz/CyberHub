@@ -18,7 +18,7 @@ const RETURNING = `empno, jobcode, deptcode, to_char(effdate, 'YYYY-MM-DD') AS e
   to_char(deleted_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS deleted_at, deleted_by`;
 
 function validDate(value) {
-  if (typeof value !== 'string' || !/^[1-9]\\d{3}-\\d{2}-\\d{2}$/.test(value)) return false;
+  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + 'T00:00:00Z');
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
@@ -41,7 +41,7 @@ function validateHistory(body) {
   if (typeof body.deptcode !== 'string' || !DEPT_PATTERN.test(body.deptcode.trim())) return { error: 'Select a valid department code.' };
   if (!validDate(body.effdate)) return { error: 'Invalid effective date.' };
   const salary = ['string', 'number'].includes(typeof body.salary) ? String(body.salary).trim() : '';
-  if (!/^\\d{1,8}(?:\\.\\d{1,2})?$/.test(salary)) {
+  if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(salary)) {
     return { error: 'Salary must be between 0.00 and 99999999.99, with at most two decimal places.' };
   }
   return { history: { jobcode: body.jobcode.trim().toUpperCase(), deptcode: body.deptcode.trim().toUpperCase(), effdate: body.effdate, salary } };
