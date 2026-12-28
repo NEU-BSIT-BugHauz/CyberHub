@@ -104,7 +104,16 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF TG_TABLE_NAME = 'department' THEN
+  IF TG_TABLE_NAME = 'employee' THEN
+    SELECT COUNT(*) INTO v_count
+    FROM (
+      SELECT 1 FROM public.jobhistory
+      WHERE empno = OLD.empno AND NOT is_deleted
+      UNION ALL
+      SELECT 1 FROM public.sales
+      WHERE empno = OLD.empno AND NOT is_deleted
+    ) active_children;
+  ELSIF TG_TABLE_NAME = 'department' THEN
     SELECT COUNT(*) INTO v_count
     FROM public.jobhistory
     WHERE deptcode = OLD.deptcode AND NOT is_deleted;
@@ -115,9 +124,13 @@ BEGIN
   END IF;
 
   IF v_count > 0 THEN
-    RAISE EXCEPTION 'Cannot deactivate % %: % active job history record(s) still reference it.',
+    RAISE EXCEPTION 'Cannot deactivate % %: % active related record(s) still reference it.',
       TG_TABLE_NAME,
-      CASE WHEN TG_TABLE_NAME = 'department' THEN OLD.deptcode ELSE OLD.jobcode END,
+      CASE
+        WHEN TG_TABLE_NAME = 'employee' THEN OLD.empno
+        WHEN TG_TABLE_NAME = 'department' THEN OLD.deptcode
+        ELSE OLD.jobcode
+      END,
       v_count
       USING ERRCODE = '23503';
   END IF;
@@ -125,6 +138,11 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+DROP TRIGGER IF EXISTS trg_hr_parent_soft_delete_guard ON public.employee;
+CREATE TRIGGER trg_hr_parent_soft_delete_guard
+BEFORE UPDATE OF is_deleted ON public.employee
+FOR EACH ROW EXECUTE FUNCTION public.cyberhub_prevent_hr_parent_soft_delete();
 
 DROP TRIGGER IF EXISTS trg_hr_parent_soft_delete_guard ON public.department;
 CREATE TRIGGER trg_hr_parent_soft_delete_guard
@@ -136,49 +154,8 @@ CREATE TRIGGER trg_hr_parent_soft_delete_guard
 BEFORE UPDATE OF is_deleted ON public.job
 FOR EACH ROW EXECUTE FUNCTION public.cyberhub_prevent_hr_parent_soft_delete();
 
--- Direct hard-delete/truncate is prohibited for the three HR tables.
-CREATE OR REPLACE FUNCTION public.cyberhub_block_hr_hard_delete()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY INVOKER
-SET search_path = pg_catalog, public
-AS $function$
-BEGIN
-  RAISE EXCEPTION 'Hard delete/truncate is disabled for %. Use the soft-delete and restore actions.', TG_TABLE_NAME
-    USING ERRCODE = 'P0001';
-END;
-$function$;
-
-DROP TRIGGER IF EXISTS trg_block_hr_hard_delete ON public.department;
-CREATE TRIGGER trg_block_hr_hard_delete
-BEFORE DELETE ON public.department
-FOR EACH ROW EXECUTE FUNCTION public.cyberhub_block_hr_hard_delete();
-DROP TRIGGER IF EXISTS trg_block_hr_truncate ON public.department;
-CREATE TRIGGER trg_block_hr_truncate
-BEFORE TRUNCATE ON public.department
-FOR EACH STATEMENT EXECUTE FUNCTION public.cyberhub_block_hr_hard_delete();
-
-DROP TRIGGER IF EXISTS trg_block_hr_hard_delete ON public.job;
-CREATE TRIGGER trg_block_hr_hard_delete
-BEFORE DELETE ON public.job
-FOR EACH ROW EXECUTE FUNCTION public.cyberhub_block_hr_hard_delete();
-DROP TRIGGER IF EXISTS trg_block_hr_truncate ON public.job;
-CREATE TRIGGER trg_block_hr_truncate
-BEFORE TRUNCATE ON public.job
-FOR EACH STATEMENT EXECUTE FUNCTION public.cyberhub_block_hr_hard_delete();
-
-DROP TRIGGER IF EXISTS trg_block_hr_hard_delete ON public.jobhistory;
-CREATE TRIGGER trg_block_hr_hard_delete
-BEFORE DELETE ON public.jobhistory
-FOR EACH ROW EXECUTE FUNCTION public.cyberhub_block_hr_hard_delete();
-DROP TRIGGER IF EXISTS trg_block_hr_truncate ON public.jobhistory;
-CREATE TRIGGER trg_block_hr_truncate
-BEFORE TRUNCATE ON public.jobhistory
-FOR EACH STATEMENT EXECUTE FUNCTION public.cyberhub_block_hr_hard_delete();
-
 REVOKE ALL ON FUNCTION public.cyberhub_hr_lifecycle_stamp(),
-  public.cyberhub_prevent_hr_parent_soft_delete(),
-  public.cyberhub_block_hr_hard_delete()
+  public.cyberhub_prevent_hr_parent_soft_delete()
 FROM PUBLIC, anon, authenticated;
 
 COMMIT;
