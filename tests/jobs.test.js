@@ -136,3 +136,38 @@ test('returns 404 for a missing job when deleting', async () => {
   superadmin();
   expect((await authenticated('delete', '/DEV1')).status).toBe(404);
 });
+
+
+
+test('returns deleted jobs only to users with delete permission', async () => {
+  userRights({ can_view: true, can_delete: true });
+  pool.query.mockResolvedValueOnce({ rows: [{ ...job, is_deleted: true }] });
+  const res = await authenticated('get', '?status=deleted');
+  expect(res.status).toBe(200);
+  expect(res.body.jobs[0].is_deleted).toBe(true);
+  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('is_deleted = $2'), ['', true]);
+});
+
+test('denies deleted job listing without delete permission', async () => {
+  userRights({ can_view: true, can_delete: false });
+  expect((await authenticated('get', '?status=deleted')).status).toBe(403);
+  expect(pool.query).toHaveBeenCalledTimes(2);
+});
+
+test('restores a soft-deleted job', async () => {
+  superadmin();
+  client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({
+    rows: [{ ...job, is_deleted: false }]
+  });
+  const res = await authenticated('patch', '/DEV1/restore');
+  expect(res.status).toBe(200);
+  expect(res.body.job.is_deleted).toBe(false);
+  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('SET is_deleted = FALSE'),
+    ['DEV1']);
+  expect(client.query).toHaveBeenLastCalledWith('COMMIT');
+});
+
+test('does not restore an already-active job', async () => {
+  superadmin();
+  expect((await authenticated('patch', '/DEV1/restore')).status).toBe(404);
+});
