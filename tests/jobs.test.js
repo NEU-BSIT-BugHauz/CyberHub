@@ -122,7 +122,7 @@ test('deletes an unused job', async () => {
   superadmin();
   client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({ rows: [job] });
   expect((await authenticated('delete', '/DEV1')).status).toBe(200);
-  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('DELETE FROM job'), ['DEV1']);
+  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('UPDATE job'), ['DEV1', 1]);
 });
 
 test('blocks deletion of a job used by job history', async () => {
