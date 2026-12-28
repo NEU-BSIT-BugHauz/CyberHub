@@ -124,6 +124,14 @@ BEGIN
 END;
 $stamp_triggers$;
 
+-- The original 011 audit migration used the legacy name "price_history"
+-- while CyberHub's effective-dated table is "pricehist". Ensure price changes
+-- use the same modern append-only audit function as the other domain tables.
+DROP TRIGGER IF EXISTS trg_audit_pricehist ON public.pricehist;
+CREATE TRIGGER trg_audit_pricehist
+AFTER INSERT OR UPDATE OR DELETE ON public.pricehist
+FOR EACH ROW EXECUTE FUNCTION public.audit_user();
+
 -- A department/job cannot be deactivated while active assignment history refers
 -- to it. Soft-deleting child history first is supported and remains auditable.
 CREATE OR REPLACE FUNCTION public.cyberhub_prevent_hr_parent_soft_delete()
