@@ -1,7 +1,7 @@
 const express = require('express');
 const { pool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
-const { requireModulePermission } = require('../services/permissionService');
+const { requireModulePermission, hasPermission } = require('../services/permissionService');
 const { withAuditTransaction } = require('../services/auditTransaction');
 
 const router = express.Router();
@@ -14,7 +14,10 @@ function validateCode(req, res, next) {
   }
   next();
 }
-
+function canDelete(req) {
+  return req.currentUser?.role === 'superadmin' ||
+    hasPermission(req.modulePermissions, 'Human Resources', 'can_delete');
+}
 function validate(body, creating, code) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Invalid job data.';
   if (creating && (typeof body.jobcode !== 'string' || !CODE_PATTERN.test(body.jobcode.trim()))) {
@@ -32,13 +35,23 @@ function validate(body, creating, code) {
 router.get('/', requireAuth, rights('can_view'), async (req, res, next) => {
   try {
     const search = req.query.search ?? '';
+    const status = req.query.status ?? 'active';
     if (typeof search !== 'string' || search.trim().length > 20) {
       return res.status(400).json({ error: 'Search must be 20 characters or fewer.' });
     }
+    if (!['active', 'deleted'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid job status.' });
+    }
+    if (status === 'deleted' && !canDelete(req)) {
+      return res.status(403).json({ error: 'Delete permission is required to view deleted jobs.' });
+    }
     const result = await pool.query(
-      `SELECT jobcode, jobdesc FROM job
-       WHERE ($1 = '' OR jobcode ILIKE '%' || $1 || '%' OR jobdesc ILIKE '%' || $1 || '%')
-       ORDER BY jobcode`, [search.trim()]
+      `SELECT jobcode, jobdesc, is_deleted, stamp, deleted_at, deleted_by
+       FROM job
+       WHERE is_deleted = $2
+         AND ($1 = '' OR jobcode ILIKE '%' || $1 || '%' OR jobdesc ILIKE '%' || $1 || '%')
+       ORDER BY jobcode`,
+      [search.trim(), status === 'deleted']
     );
     res.json({ jobs: result.rows });
   } catch (error) { next(error); }
@@ -49,7 +62,7 @@ router.post('/', requireAuth, rights('can_create'), async (req, res, next) => {
   if (error) return res.status(400).json({ error });
   try {
     const result = await withAuditTransaction(req.currentUser.user_id, client => client.query(
-      'INSERT INTO job (jobcode, jobdesc) VALUES ($1, $2) RETURNING jobcode, jobdesc',
+      'INSERT INTO job (jobcode, jobdesc) VALUES ($1, $2) RETURNING jobcode, jobdesc, is_deleted, stamp',
       [req.body.jobcode.trim().toUpperCase(), req.body.jobdesc.trim()]
     ));
     res.status(201).json({ job: result.rows[0] });
@@ -64,24 +77,49 @@ router.put('/:jobcode', requireAuth, rights('can_edit'), validateCode, async (re
   if (error) return res.status(400).json({ error });
   try {
     const result = await withAuditTransaction(req.currentUser.user_id, client => client.query(
-      'UPDATE job SET jobdesc = $2 WHERE jobcode = $1 RETURNING jobcode, jobdesc',
+      `UPDATE job SET jobdesc = $2
+       WHERE jobcode = $1 AND is_deleted = FALSE
+       RETURNING jobcode, jobdesc, is_deleted, stamp`,
       [req.params.jobcode, req.body.jobdesc.trim()]
     ));
-    if (!result.rows.length) return res.status(404).json({ error: 'Job not found.' });
+    if (!result.rows.length) return res.status(404).json({ error: 'Active job not found.' });
     res.json({ job: result.rows[0] });
   } catch (err) { next(err); }
 });
 
 router.delete('/:jobcode', requireAuth, rights('can_delete'), validateCode, async (req, res, next) => {
   try {
-    // The existing jobhistory FK prevents deleting a job used by an employee.
     const result = await withAuditTransaction(req.currentUser.user_id, client => client.query(
-      'DELETE FROM job WHERE jobcode = $1 RETURNING jobcode, jobdesc', [req.params.jobcode]
+      `UPDATE job
+       SET is_deleted = TRUE, deleted_at = NOW(), deleted_by = $2
+       WHERE jobcode = $1 AND is_deleted = FALSE
+       RETURNING jobcode, jobdesc, is_deleted, stamp, deleted_at, deleted_by`,
+      [req.params.jobcode, req.currentUser.user_id]
     ));
-    if (!result.rows.length) return res.status(404).json({ error: 'Job not found.' });
+    if (!result.rows.length) return res.status(404).json({ error: 'Active job not found.' });
     res.json({ job: result.rows[0] });
   } catch (err) {
-    if (err.code === '23503') return res.status(409).json({ error: 'Job is used by job history and cannot be deleted.' });
+    if (err.code === '23503') {
+      return res.status(409).json({ error: 'Delete or restore the related active job history before deleting this job.' });
+    }
+    if (err.code === 'P0001') return res.status(409).json({ error: 'This operation is restricted by the database lifecycle rules.' });
+    next(err);
+  }
+});
+
+router.patch('/:jobcode/restore', requireAuth, rights('can_delete'), validateCode, async (req, res, next) => {
+  try {
+    const result = await withAuditTransaction(req.currentUser.user_id, client => client.query(
+      `UPDATE job
+       SET is_deleted = FALSE, deleted_at = NULL, deleted_by = NULL
+       WHERE jobcode = $1 AND is_deleted = TRUE
+       RETURNING jobcode, jobdesc, is_deleted, stamp, deleted_at, deleted_by`,
+      [req.params.jobcode]
+    ));
+    if (!result.rows.length) return res.status(404).json({ error: 'Deleted job not found.' });
+    res.json({ job: result.rows[0] });
+  } catch (err) {
+    if (err.code === '23503') return res.status(409).json({ error: 'The job has a related record that prevents restoration.' });
     next(err);
   }
 });
