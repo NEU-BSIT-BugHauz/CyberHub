@@ -136,7 +136,10 @@
     event.preventDefault(); message(''); load();
   });
   $('job-status').addEventListener('change', () => {
-    hideEditor(); message(''); load();
+    hideEditor();
+    $('job-add').classList.toggle('hidden', !rights().can_create || $('job-status').value !== 'active');
+    message('');
+    load();
   });
   $('job-reset').addEventListener('click', () => {
     $('job-search-form').reset();
