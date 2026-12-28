@@ -5,6 +5,9 @@
 
 BEGIN;
 
+ALTER TABLE public.employee
+  ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
+
 ALTER TABLE public.department
   ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL,
@@ -73,6 +76,11 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+DROP TRIGGER IF EXISTS zz_cyberhub_hr_stamp ON public.employee;
+CREATE TRIGGER zz_cyberhub_hr_stamp
+BEFORE INSERT OR UPDATE ON public.employee
+FOR EACH ROW EXECUTE FUNCTION public.cyberhub_hr_lifecycle_stamp();
 
 DROP TRIGGER IF EXISTS zz_cyberhub_hr_stamp ON public.department;
 CREATE TRIGGER zz_cyberhub_hr_stamp
