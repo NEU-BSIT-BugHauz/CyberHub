@@ -17,6 +17,8 @@
     </div>
     <div class="message" id="job-history-message" role="status"></div>
     <p class="muted">Record promotions, transfers or salary changes by selecting the new job, department, salary and effective date.</p>
+    <div class="form-field"><label for="job-history-status">Record status</label>
+      <select id="job-history-status"><option value="active">Active</option><option value="deleted">Deleted</option></select></div>
     <form id="job-history-editor" class="form-grid hidden">
       <div class="form-field">
         <label for="job-history-effective-date">Effective date</label>
@@ -41,7 +43,7 @@
     </form>
     <div class="table-wrapper">
       <table>
-        <thead><tr><th>Effective date</th><th>Job</th><th>Department</th><th>Salary</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Effective date</th><th>Job</th><th>Department</th><th>Salary</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="job-history-rows"></tbody>
       </table>
     </div>`;
@@ -65,7 +67,7 @@
   function rowMessage(text) {
     $('job-history-rows').replaceChildren();
     const cell = $('job-history-rows').insertRow().insertCell();
-    cell.colSpan = 5;
+    cell.colSpan = 6;
     cell.textContent = text;
   }
   function options(id, rows, code, description) {
@@ -93,6 +95,7 @@
     options('job-history-job', [], 'jobcode', 'jobdesc');
     options('job-history-department', [], 'deptcode', 'deptname');
     $('job-history-rows').replaceChildren();
+    $('job-history-status').value = 'active';
     $('job-history-employee').textContent = '';
     message('');
     panel.classList.add('hidden');
@@ -141,9 +144,14 @@
         record.deptname || record.deptcode || 'Unassigned',
         salary
       ]) row.insertCell().textContent = value;
+      row.insertCell().textContent = record.is_deleted ? 'Deleted' : 'Active';
       const actions = row.insertCell();
-      if (rights().can_edit) addAction(actions, 'Edit', () => openEditor(record));
-      if (rights().can_delete) addAction(actions, 'Delete', () => remove(record));
+      if (record.is_deleted) {
+        if (rights().can_delete) addAction(actions, 'Restore', () => restore(record));
+      } else {
+        if (rights().can_edit) addAction(actions, 'Edit', () => openEditor(record));
+        if (rights().can_delete) addAction(actions, 'Delete', () => remove(record));
+      }
       if (!actions.childElementCount) actions.textContent = '—';
     }
   }
@@ -156,7 +164,7 @@
     rowMessage('Loading job history...');
     try {
       const responses = await Promise.all([
-        apiRequest(baseUrl()),
+        apiRequest(baseUrl() + '?' + new URLSearchParams({ status: $('job-history-status').value })),
         ...(includeOptions ? [apiRequest('/api/jobs'), apiRequest('/api/departments')] : [])
       ]);
       if (!selected || current !== generation || request !== requestSequence || !inHr()) return false;
@@ -222,8 +230,8 @@
     }
   }
   async function remove(record) {
-    if (!selected || !inHr() || busy || !ready || !rights().can_delete) return;
-    if (!window.confirm('Remove job history event effective ' + record.effdate + '? The event will remain in the audit log.')) return;
+    if (!selected || !inHr() || busy || !ready || !rights().can_delete || record.is_deleted) return;
+    if (!window.confirm('Move the job history assignment effective ' + record.effdate + ' to Deleted? It can be restored later.')) return;
     const current = generation;
     busy = true;
     message('');
@@ -231,13 +239,38 @@
       await apiRequest(baseUrl() + eventKey(record), { method: 'DELETE' });
       if (current === generation && selected && inHr()) {
         hideEditor();
-        if (await load(true)) message('Assignment deleted.', 'success');
+        if (await load(true)) message('Assignment moved to Deleted.', 'success');
       }
       document.dispatchEvent(new CustomEvent('cyberhub:job-history-changed'));
     } catch (error) {
       if (current === generation && selected && inHr() && !handleAccessDenied(error)) message(error.message, 'error');
     } finally { busy = false; }
   }
+  async function restore(record) {
+    if (!selected || !inHr() || busy || !ready || !rights().can_delete || !record.is_deleted) return;
+    if (!window.confirm('Restore the job history assignment effective ' + record.effdate + '?')) return;
+    const current = generation;
+    busy = true;
+    message('');
+    try {
+      await apiRequest(baseUrl() + eventKey(record) + '/restore', { method: 'PATCH' });
+      if (current === generation && selected && inHr()) {
+        hideEditor();
+        if (await load(true)) message('Assignment restored.', 'success');
+      }
+      document.dispatchEvent(new CustomEvent('cyberhub:job-history-changed'));
+    } catch (error) {
+      if (current === generation && selected && inHr() && !handleAccessDenied(error)) message(error.message, 'error');
+    } finally { busy = false; }
+  }
+  const statusFilter = $('job-history-status');
+  statusFilter.querySelector('option[value="deleted"]').hidden = !rights().can_delete;
+  statusFilter.addEventListener('change', () => {
+    if (busy || !selected) return;
+    hideEditor();
+    message('');
+    load(false);
+  });
   $('job-history-add').addEventListener('click', () => openEditor());
   $('job-history-refresh').addEventListener('click', () => {
     if (busy) return;

@@ -48,7 +48,7 @@ test('lists departments with parameterized search', async () => {
   const res = await authenticated('get', '?search=IT');
   expect(res.status).toBe(200);
   expect(res.body.departments).toEqual([department]);
-  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('FROM department'), ['IT']);
+  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('FROM department'), ['IT', false]);
 });
 
 test('rejects invalid search length', async () => {
@@ -122,7 +122,7 @@ test('deletes an unused department', async () => {
   superadmin();
   client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({ rows: [department] });
   expect((await authenticated('delete', '/IT')).status).toBe(200);
-  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('DELETE FROM department'), ['IT']);
+  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('UPDATE department'), ['IT', 1]);
 });
 
 test('blocks deletion of a department used by job history', async () => {
@@ -135,4 +135,39 @@ test('blocks deletion of a department used by job history', async () => {
 test('returns 404 for a missing department when deleting', async () => {
   superadmin();
   expect((await authenticated('delete', '/IT')).status).toBe(404);
+});
+
+
+
+test('returns deleted departments only to users with delete permission', async () => {
+  userRights({ can_view: true, can_delete: true });
+  pool.query.mockResolvedValueOnce({ rows: [{ ...department, is_deleted: true }] });
+  const res = await authenticated('get', '?status=deleted');
+  expect(res.status).toBe(200);
+  expect(res.body.departments[0].is_deleted).toBe(true);
+  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('is_deleted = $2'), ['', true]);
+});
+
+test('denies deleted department listing without delete permission', async () => {
+  userRights({ can_view: true, can_delete: false });
+  expect((await authenticated('get', '?status=deleted')).status).toBe(403);
+  expect(pool.query).toHaveBeenCalledTimes(2);
+});
+
+test('restores a soft-deleted department', async () => {
+  superadmin();
+  client.query.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({
+    rows: [{ ...department, is_deleted: false }]
+  });
+  const res = await authenticated('patch', '/IT/restore');
+  expect(res.status).toBe(200);
+  expect(res.body.department.is_deleted).toBe(false);
+  expect(client.query).toHaveBeenNthCalledWith(3, expect.stringContaining('SET is_deleted = FALSE'),
+    ['IT']);
+  expect(client.query).toHaveBeenLastCalledWith('COMMIT');
+});
+
+test('does not restore an already-active department', async () => {
+  superadmin();
+  expect((await authenticated('patch', '/IT/restore')).status).toBe(404);
 });

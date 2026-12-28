@@ -1,13 +1,17 @@
 // Keep job history data consistent between the management and profile views.
-async function getJobHistory(queryable, empno) {
+async function getJobHistory(queryable, empno, includeDeleted = false) {
   const result = await queryable.query(
     `SELECT h.empno, h.jobcode, j.jobdesc, h.deptcode, d.deptname,
-            to_char(h.effdate, 'YYYY-MM-DD') AS effdate, h.salary::text AS salary
+            to_char(h.effdate, 'YYYY-MM-DD') AS effdate, h.salary::text AS salary,
+            h.is_deleted, h.stamp,
+            h.deleted_at,
+            h.deleted_by
      FROM jobhistory h
      JOIN job j ON j.jobcode = h.jobcode
      LEFT JOIN department d ON d.deptcode = h.deptcode
-     WHERE h.empno = $1
-     ORDER BY h.effdate DESC, h.jobcode DESC`, [empno]
+     WHERE h.empno = $1 AND h.is_deleted = $2
+     ORDER BY h.effdate DESC, h.jobcode DESC`,
+    [empno, Boolean(includeDeleted)]
   );
   return result.rows;
 }

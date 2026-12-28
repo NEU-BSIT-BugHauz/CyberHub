@@ -25,6 +25,7 @@ function auth(role = 'superadmin', rights = {}) {
 }
 function transaction({ target = employee, existing = true, duplicate = false, result = { empno: employee.empno, ...record }, error = null } = {}) {
   client.query.mockImplementation(async sql => {
+    if (sql.includes('SELECT EXISTS (SELECT 1 FROM public.job')) return { rows: [{ job_active: true, department_active: true }] };
     if (sql.includes('FROM employee WHERE')) return { rows: target ? [target] : [] };
     if (sql.includes('SELECT 1 FROM jobhistory')) {
       if (sql.includes('AND jobcode = $2')) return { rows: existing ? [{ exists: true }] : [] };
@@ -70,7 +71,7 @@ test('lists effective-dated history with job, department, and salary for superad
   const [sql, params] = pool.query.mock.calls.at(-1);
   expect(sql).toContain('ORDER BY h.effdate DESC');
   expect(sql).toContain('h.salary::text AS salary');
-  expect(params).toEqual(['EMP11']);
+  expect(params).toEqual(['EMP11', false]);
 });
 
 test('does not list history for a deleted or nonexistent employee', async () => {
@@ -191,8 +192,8 @@ test('deletes only the selected event while preserving employee record', async (
   auth();
   transaction();
   expect((await signed('delete', '/DEV1/2024-01-01')).status).toBe(200);
-  expect(client.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM jobhistory WHERE empno = $1 AND jobcode = $2 AND effdate = $3'),
-    ['EMP11', 'DEV1', '2024-01-01']);
+  expect(client.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE jobhistory'),
+    ['EMP11', 'DEV1', '2024-01-01', 1]);
   expect(client.query.mock.calls.some(([sql]) => sql.includes('DELETE FROM employee'))).toBe(false);
   expect(client.query).toHaveBeenLastCalledWith('COMMIT');
 });
@@ -267,4 +268,55 @@ test('a history right on any non-HR module cannot authorize salary access', asyn
     ] });
   expect((await signed('get')).status).toBe(403);
   expect(pool.query).toHaveBeenCalledTimes(2);
+});
+
+
+
+test('lists deleted history only for users with the HR delete right', async () => {
+  auth('admin', { can_view: true, can_view_job_history: true, can_delete: true });
+  pool.query.mockResolvedValueOnce({ rows: [employee] }).mockResolvedValueOnce({ rows: [{ ...record, is_deleted: true }] });
+  const res = await signed('get', '?status=deleted');
+  expect(res.status).toBe(200);
+  expect(res.body.history[0].is_deleted).toBe(true);
+  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('h.is_deleted = $2'), ['EMP11', true]);
+});
+
+test('denies deleted history listing when HR delete right is missing', async () => {
+  auth('admin', { can_view: true, can_view_job_history: true, can_delete: false });
+  expect((await signed('get', '?status=deleted')).status).toBe(403);
+  expect(pool.query).toHaveBeenCalledTimes(2);
+});
+
+test('restores a deleted job history assignment when its parents are active', async () => {
+  auth();
+  transaction({ result: { empno: 'EMP11', ...record, is_deleted: false } });
+  client.query.mockImplementation(async sql => {
+    if (sql === 'BEGIN' || sql === 'COMMIT') return { rows: [] };
+    if (sql.includes('set_config')) return { rows: [] };
+    if (sql.includes('FROM employee WHERE')) return { rows: [employee] };
+    if (sql.includes('SELECT jobcode, deptcode FROM jobhistory')) return { rows: [{ jobcode: 'DEV1', deptcode: 'IT' }] };
+    if (sql.includes('SELECT EXISTS (SELECT 1 FROM public.job')) return { rows: [{ job_active: true, department_active: true }] };
+    if (sql.includes('UPDATE jobhistory')) return { rows: [{ empno: 'EMP11', ...record, is_deleted: false }] };
+    return { rows: [] };
+  });
+  const res = await signed('patch', '/DEV1/2024-01-01/restore');
+  expect(res.status).toBe(200);
+  expect(res.body.history.is_deleted).toBe(false);
+  expect(client.query).toHaveBeenCalledWith(expect.stringContaining('SET is_deleted = FALSE'),
+    ['EMP11', 'DEV1', '2024-01-01']);
+});
+
+test('does not restore a job history assignment when its parent job or department is deleted', async () => {
+  auth();
+  client.query.mockImplementation(async sql => {
+    if (sql === 'BEGIN' || sql === 'COMMIT') return { rows: [] };
+    if (sql.includes('set_config')) return { rows: [] };
+    if (sql.includes('FROM employee WHERE')) return { rows: [employee] };
+    if (sql.includes('SELECT jobcode, deptcode FROM jobhistory')) return { rows: [{ jobcode: 'DEV1', deptcode: 'IT' }] };
+    if (sql.includes('SELECT EXISTS (SELECT 1 FROM public.job')) return { rows: [{ job_active: false, department_active: true }] };
+    return { rows: [] };
+  });
+  const res = await signed('patch', '/DEV1/2024-01-01/restore');
+  expect(res.status).toBe(409);
+  expect(writes()).toHaveLength(0);
 });
