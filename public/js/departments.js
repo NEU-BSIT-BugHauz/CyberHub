@@ -18,6 +18,8 @@
     <form id="department-search-form" class="form-grid">
       <div class="form-field"><label for="department-search">Search departments</label>
       <input id="department-search" type="search" maxlength="20" placeholder="Department code or name"></div>
+      <div class="form-field"><label for="department-status">Record status</label>
+      <select id="department-status"><option value="active">Active</option><option value="deleted">Deleted</option></select></div>
       <div class="form-actions"><button class="btn btn-primary" type="submit">Search</button>
       <button class="btn btn-outline" id="department-reset" type="button">Reset</button></div>
     </form>
@@ -30,7 +32,7 @@
       <button class="btn btn-outline" id="department-cancel" type="button">Cancel</button></div>
     </form>
     <div class="table-wrapper">
-      <table><thead><tr><th>Code</th><th>Name</th><th>Actions</th></tr></thead>
+      <table><thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody id="department-rows"></tbody></table>
     </div>`;
   view.append(panel);
@@ -45,7 +47,7 @@
   function rowMessage(text) {
     const row = $('department-rows').insertRow();
     const cell = row.insertCell();
-    cell.colSpan = 3;
+    cell.colSpan = 4;
     cell.textContent = text;
   }
   function hideEditor() {
@@ -55,7 +57,8 @@
     $('department-editor').classList.add('hidden');
   }
   function openEditor(record = null) {
-    if (busy || !(record ? rights().can_edit : rights().can_create)) return;
+    if (busy || $('department-status').value !== 'active' ||
+        !(record ? rights().can_edit : rights().can_create)) return;
     editing = record?.deptcode ?? null;
     $('department-code').value = editing ?? '';
     $('department-code').readOnly = Boolean(editing);
@@ -68,7 +71,10 @@
     $('department-rows').replaceChildren();
     rowMessage('Loading departments...');
     try {
-      const query = new URLSearchParams({ search: $('department-search').value.trim() });
+      const query = new URLSearchParams({
+        search: $('department-search').value.trim(),
+        status: $('department-status').value
+      });
       const { departments } = await apiRequest('/api/departments?' + query);
       if (request !== version || !visible) return false;
       $('department-rows').replaceChildren();
@@ -77,18 +83,13 @@
         const row = $('department-rows').insertRow();
         row.insertCell().textContent = record.deptcode;
         row.insertCell().textContent = record.deptname ?? '';
+        row.insertCell().textContent = record.is_deleted ? 'Deleted' : 'Active';
         const actions = row.insertCell();
-        for (const [allowed, label, handler] of [
-          [rights().can_edit, 'Edit', () => openEditor(record)],
-          [rights().can_delete, 'Delete', () => remove(record)]
-        ]) {
-          if (!allowed) continue;
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'btn btn-outline';
-          button.textContent = label;
-          button.addEventListener('click', handler);
-          actions.append(button, ' ');
+        if (record.is_deleted) {
+          if (rights().can_delete) addAction(actions, 'Restore', () => restore(record));
+        } else {
+          if (rights().can_edit) addAction(actions, 'Edit', () => openEditor(record));
+          if (rights().can_delete) addAction(actions, 'Delete', () => remove(record));
         }
         if (!actions.childElementCount) actions.textContent = '—';
       }
@@ -101,26 +102,53 @@
       return false;
     }
   }
+  function addAction(cell, label, handler) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline';
+    button.textContent = label;
+    button.addEventListener('click', handler);
+    cell.append(button, ' ');
+  }
   async function remove(record) {
-    if (busy || !rights().can_delete || !confirm('Delete department ' + record.deptcode + '? This cannot be undone.')) return;
+    if (busy || !rights().can_delete ||
+        !confirm('Move department ' + record.deptcode + ' to Deleted? It can be restored later. Departments with active job assignments cannot be deleted.')) return;
     busy = true;
     try {
       await apiRequest('/api/departments/' + encodeURIComponent(record.deptcode), { method: 'DELETE' });
-      if (visible && await load()) message('Department deleted.', 'success');
+      if (visible && await load()) message('Department moved to Deleted.', 'success');
     } catch (error) { if (visible) message(error.message, 'error'); }
     finally { busy = false; }
   }
+  async function restore(record) {
+    if (busy || !rights().can_delete ||
+        !confirm('Restore department ' + record.deptcode + '?')) return;
+    busy = true;
+    try {
+      await apiRequest('/api/departments/' + encodeURIComponent(record.deptcode) + '/restore', { method: 'PATCH' });
+      if (visible && await load()) message('Department restored.', 'success');
+    } catch (error) { if (visible) message(error.message, 'error'); }
+    finally { busy = false; }
+  }
+
   $('department-add').addEventListener('click', () => openEditor());
   $('department-cancel').addEventListener('click', hideEditor);
   $('department-search-form').addEventListener('submit', event => {
     event.preventDefault(); message(''); load();
   });
+  $('department-status').addEventListener('change', () => {
+    hideEditor(); message(''); load();
+  });
   $('department-reset').addEventListener('click', () => {
-    $('department-search-form').reset(); message(''); load();
+    $('department-search-form').reset();
+    updateStatusOption();
+    message('');
+    load();
   });
   $('department-editor').addEventListener('submit', async event => {
     event.preventDefault();
-    if (busy || !(editing ? rights().can_edit : rights().can_create)) return;
+    if (busy || $('department-status').value !== 'active' ||
+        !(editing ? rights().can_edit : rights().can_create)) return;
     busy = true;
     $('department-save').disabled = true;
     const code = editing;
@@ -140,6 +168,13 @@
     finally { busy = false; $('department-save').disabled = false; }
   });
 
+  function updateStatusOption() {
+    const deletedOption = $('department-status').querySelector('option[value="deleted"]');
+    deletedOption.hidden = !rights().can_delete;
+    if (!rights().can_delete && $('department-status').value === 'deleted') {
+      $('department-status').value = 'active';
+    }
+  }
   function update() {
     const active = !dashboard.classList.contains('hidden') && !view.classList.contains('hidden') &&
       title.textContent.trim() === 'Human Resources' && rights().can_view;
@@ -148,7 +183,8 @@
     else if (visible && !['Customer', 'Product'].includes(title.textContent.trim())) {
       placeholder.classList.remove('hidden');
     }
-    $('department-add').classList.toggle('hidden', !rights().can_create);
+    $('department-add').classList.toggle('hidden', !rights().can_create || $('department-status').value !== 'active');
+    updateStatusOption();
     if (active && !visible) {
       visible = true;
       message('');
@@ -158,6 +194,7 @@
       version++;
       $('department-rows').replaceChildren();
       $('department-search-form').reset();
+      updateStatusOption();
       hideEditor();
       message('');
     }
