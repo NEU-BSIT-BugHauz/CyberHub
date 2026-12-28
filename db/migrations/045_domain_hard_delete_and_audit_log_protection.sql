@@ -4,8 +4,6 @@
 -- pg_restore --clean drops/recreates objects; it is not intercepted by these
 -- DELETE/TRUNCATE triggers and remains available to the DBA restore utility.
 
-BEGIN;
-
 CREATE OR REPLACE FUNCTION public.cyberhub_block_domain_hard_delete()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -122,4 +120,3 @@ REVOKE ALL ON FUNCTION public.cyberhub_block_domain_hard_delete(),
   public.cyberhub_audit_log_append_only()
 FROM PUBLIC, anon, authenticated;
 
-COMMIT;
