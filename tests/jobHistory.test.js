@@ -71,7 +71,7 @@ test('lists effective-dated history with job, department, and salary for superad
   const [sql, params] = pool.query.mock.calls.at(-1);
   expect(sql).toContain('ORDER BY h.effdate DESC');
   expect(sql).toContain('h.salary::text AS salary');
-  expect(params).toEqual(['EMP11']);
+  expect(params).toEqual(['EMP11', false]);
 });
 
 test('does not list history for a deleted or nonexistent employee', async () => {
