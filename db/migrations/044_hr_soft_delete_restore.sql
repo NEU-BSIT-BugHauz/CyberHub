@@ -26,6 +26,19 @@ ALTER TABLE public.jobhistory
   ADD COLUMN IF NOT EXISTS deleted_by BIGINT NULL,
   ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
 
+ALTER TABLE public.customer
+  ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
+ALTER TABLE public.product
+  ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
+ALTER TABLE public.sales
+  ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
+ALTER TABLE public.salesdetail
+  ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
+ALTER TABLE public.payment
+  ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
+ALTER TABLE public.pricehist
+  ADD COLUMN IF NOT EXISTS stamp VARCHAR(60);
+
 CREATE INDEX IF NOT EXISTS idx_department_active_code
   ON public.department (deptcode) WHERE is_deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_department_deleted_code
@@ -41,7 +54,7 @@ CREATE INDEX IF NOT EXISTS idx_jobhistory_deleted_employee_date
 
 -- Stamps are supplementary display metadata. The structured audit_log remains
 -- authoritative and continues to record the actual authenticated user ID.
-CREATE OR REPLACE FUNCTION public.cyberhub_hr_lifecycle_stamp()
+CREATE OR REPLACE FUNCTION public.cyberhub_lifecycle_stamp()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -77,25 +90,39 @@ BEGIN
 END;
 $function$;
 
-DROP TRIGGER IF EXISTS zz_cyberhub_hr_stamp ON public.employee;
-CREATE TRIGGER zz_cyberhub_hr_stamp
-BEFORE INSERT OR UPDATE ON public.employee
-FOR EACH ROW EXECUTE FUNCTION public.cyberhub_hr_lifecycle_stamp();
-
-DROP TRIGGER IF EXISTS zz_cyberhub_hr_stamp ON public.department;
-CREATE TRIGGER zz_cyberhub_hr_stamp
-BEFORE INSERT OR UPDATE ON public.department
-FOR EACH ROW EXECUTE FUNCTION public.cyberhub_hr_lifecycle_stamp();
-
-DROP TRIGGER IF EXISTS zz_cyberhub_hr_stamp ON public.job;
-CREATE TRIGGER zz_cyberhub_hr_stamp
-BEFORE INSERT OR UPDATE ON public.job
-FOR EACH ROW EXECUTE FUNCTION public.cyberhub_hr_lifecycle_stamp();
-
-DROP TRIGGER IF EXISTS zz_cyberhub_hr_stamp ON public.jobhistory;
-CREATE TRIGGER zz_cyberhub_hr_stamp
-BEFORE INSERT OR UPDATE ON public.jobhistory
-FOR EACH ROW EXECUTE FUNCTION public.cyberhub_hr_lifecycle_stamp();
+-- Stamp every domain table consistently. This trigger name sorts after the
+-- older CyberHub stamp triggers, ensuring one final ADD/EDIT/DELETE/RESTORE
+-- stamp using the authenticated application actor and Asia/Manila local time.
+DO $stamp_triggers$
+DECLARE
+  v_table TEXT;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY[
+    'employee',
+    'department',
+    'job',
+    'jobhistory',
+    'customer',
+    'product',
+    'sales',
+    'salesdetail',
+    'payment',
+    'pricehist'
+  ]
+  LOOP
+    EXECUTE format(
+      'DROP TRIGGER IF EXISTS zzzz_cyberhub_lifecycle_stamp ON public.%I',
+      v_table
+    );
+    EXECUTE format(
+      'CREATE TRIGGER zzzz_cyberhub_lifecycle_stamp
+       BEFORE INSERT OR UPDATE ON public.%I
+       FOR EACH ROW EXECUTE FUNCTION public.cyberhub_lifecycle_stamp()',
+      v_table
+    );
+  END LOOP;
+END;
+$stamp_triggers$;
 
 -- A department/job cannot be deactivated while active assignment history refers
 -- to it. Soft-deleting child history first is supported and remains auditable.
@@ -162,7 +189,7 @@ CREATE TRIGGER trg_hr_parent_soft_delete_guard
 BEFORE UPDATE OF is_deleted ON public.job
 FOR EACH ROW EXECUTE FUNCTION public.cyberhub_prevent_hr_parent_soft_delete();
 
-REVOKE ALL ON FUNCTION public.cyberhub_hr_lifecycle_stamp(),
+REVOKE ALL ON FUNCTION public.cyberhub_lifecycle_stamp(),
   public.cyberhub_prevent_hr_parent_soft_delete()
 FROM PUBLIC, anon, authenticated;
 
