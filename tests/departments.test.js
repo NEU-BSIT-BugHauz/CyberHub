@@ -48,7 +48,7 @@ test('lists departments with parameterized search', async () => {
   const res = await authenticated('get', '?search=IT');
   expect(res.status).toBe(200);
   expect(res.body.departments).toEqual([department]);
-  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('FROM department'), ['IT']);
+  expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('FROM department'), ['IT', false]);
 });
 
 test('rejects invalid search length', async () => {
